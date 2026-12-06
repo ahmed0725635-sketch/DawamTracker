@@ -57,13 +57,12 @@ public class SettingsActivity extends Activity {
         scroll.setLayoutDirection(LinearLayout.LAYOUT_DIRECTION_RTL);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16));
+        root.setPadding(ui.dp(14), ui.dp(14), ui.dp(14), ui.dp(24));
         scroll.addView(root);
         setContentView(scroll);
 
         // التسجيل التلقائي
-        LinearLayout c1 = ui.card(root);
-        ui.title(c1, "التسجيل التلقائي");
+        LinearLayout c1 = ui.section(root, "التسجيل التلقائي", R.drawable.ic_wifi, R.color.t_teal);
         sAuto = ui.toggle(c1, "تشغيل الحضور والانصراف التلقائي", cfg.autoEnabled);
         ui.label(c1, "طريقة معرفة أنك في العمل");
         sDetect = ui.radios(c1, DETECT_OPTIONS, cfg.detectMode);
@@ -81,8 +80,7 @@ public class SettingsActivity extends Activity {
         sRadius = ui.number(c1, String.valueOf(cfg.workRadius), false);
 
         // أوقات الدوام
-        LinearLayout c2 = ui.card(root);
-        ui.title(c2, "أوقات الدوام");
+        LinearLayout c2 = ui.section(root, "أوقات الدوام", R.drawable.ic_clock, R.color.t_blue);
         ui.label(c2, "ساعات الدوام الرسمية (مثال: 9 أو 8.5)");
         sHours = ui.number(c2, Calc.minutesToHours(cfg.workMinutes), true);
         ui.label(c2, "مهلة الانصراف بعد الخروج (دقيقة)");
@@ -90,19 +88,16 @@ public class SettingsActivity extends Activity {
         sLate = ui.toggle(c2, "تسجيل الحضور المتأخر تلقائياً (بعد نافذة الحضور)", cfg.lateCheckIn);
         int[] values = {cfg.inStart, cfg.inEnd, cfg.lateAfter, cfg.outStart, cfg.outEnd, cfg.reminderAt, cfg.resetAt};
         System.arraycopy(values, 0, times, 0, times.length);
+        ui.label(c2, "النوافذ والتنبيهات");
         for (int i = 0; i < TIME_LABELS.length; i++) ui.timeRow(c2, TIME_LABELS[i], times, i);
 
         // أيام الدوام
-        LinearLayout c3 = ui.card(root);
-        ui.title(c3, "أيام الدوام");
+        LinearLayout c3 = ui.section(root, "أيام الدوام", R.drawable.ic_calendar, R.color.t_purple);
         ui.label(c3, "العمل في أيام العطلة يُحسب كله أوفر تايم");
-        for (int i = 0; i < WEEK.length; i++) {
-            dayBoxes[i] = ui.check(c3, WEEK_NAMES[i], (cfg.workDaysMask & Config.bit(WEEK[i])) != 0);
-        }
+        System.arraycopy(ui.dayChips(c3, WEEK_NAMES, workDays(cfg)), 0, dayBoxes, 0, WEEK.length);
 
         // الراتب
-        LinearLayout c4 = ui.card(root);
-        ui.title(c4, "قيمة الأوفر تايم");
+        LinearLayout c4 = ui.section(root, "قيمة الأوفر تايم", R.drawable.ic_money, R.color.t_green);
         ui.label(c4, "اسم الموظف (يظهر في التقارير)");
         sName = ui.edit(c4, cfg.employeeName, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, "");
         ui.label(c4, "الراتب الأساسي الشهري بالريال (اتركه 0 إن لم ترد حساب المبلغ)");
@@ -115,10 +110,10 @@ public class SettingsActivity extends Activity {
         sHolidayRate = ui.number(c4, plain(cfg.holidayRate), true);
 
         // النسخ الاحتياطي
-        LinearLayout c5 = ui.card(root);
-        ui.title(c5, "النسخ الاحتياطي");
-        ui.body(c5, "تُحفظ نسخة تلقائياً بعد كل تغيير في Download/Dawam/" + ReportWriter.BACKUP_NAME
-                + ". بعد إعادة تثبيت التطبيق استعدها من هنا أو من معالج الإعداد.");
+        LinearLayout c5 = ui.section(root, "النسخ الاحتياطي", R.drawable.ic_save, R.color.t_amber);
+        TextView backupInfo = ui.body(c5, "تُحفظ نسخة تلقائياً بعد كل تغيير في الملف:\nDownload/Dawam/"
+                + ReportWriter.BACKUP_NAME + "\nبعد إعادة تثبيت التطبيق استعدها من هنا أو من معالج الإعداد.");
+        backupInfo.setTextDirection(TextView.TEXT_DIRECTION_RTL);
         ui.secondary(c5, "حفظ نسخة الآن", v -> BackupActions.backupNow(this));
         ui.secondary(c5, "استعادة من نسخة احتياطية", v -> BackupActions.pickFile(this));
         ui.secondary(c5, "تشغيل معالج الإعداد من جديد", v -> {
@@ -291,6 +286,12 @@ public class SettingsActivity extends Activity {
     private static void error(EditText e, String msg) {
         e.setError(msg);
         e.requestFocus();
+    }
+
+    static boolean[] workDays(Config cfg) {
+        boolean[] b = new boolean[WEEK.length];
+        for (int i = 0; i < WEEK.length; i++) b[i] = (cfg.workDaysMask & Config.bit(WEEK[i])) != 0;
+        return b;
     }
 
     static int parseInt(EditText e, int fallback) {

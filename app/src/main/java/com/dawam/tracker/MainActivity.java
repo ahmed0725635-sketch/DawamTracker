@@ -20,6 +20,7 @@ import android.view.MenuItem;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -51,9 +52,11 @@ public class MainActivity extends Activity {
 
     private LinearLayout setupCard, recordList;
     private TextView setupText, todayDate, status, todayIn, todayOut, todayStay, todayStayLabel,
-            todayOt, todayLate, wifiStatus, monthTitle, sumDays, sumOt, sumShort, sumLate, sumPay, emptyText;
+            todayOt, todayOtLabel, todayOtSub, todayLate, wifiStatus, monthTitle,
+            sumDays, sumOt, sumShort, sumLate, sumPay, emptyText;
     private OvertimeChart chart;
-    private Button btnOut, btnNext;
+    private View hero, otTile, payRow, btnOut, btnNext;
+    private ImageView presenceIcon;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,6 +72,12 @@ public class MainActivity extends Activity {
         todayStay = findViewById(R.id.todayStay);
         todayStayLabel = findViewById(R.id.todayStayLabel);
         todayOt = findViewById(R.id.todayOt);
+        todayOtLabel = findViewById(R.id.todayOtLabel);
+        todayOtSub = findViewById(R.id.todayOtSub);
+        otTile = findViewById(R.id.otTile);
+        hero = findViewById(R.id.hero);
+        presenceIcon = findViewById(R.id.presenceIcon);
+        payRow = findViewById(R.id.payRow);
         todayLate = findViewById(R.id.todayLate);
         sumLate = findViewById(R.id.sumLate);
         sumPay = findViewById(R.id.sumPay);
@@ -97,6 +106,7 @@ public class MainActivity extends Activity {
         findViewById(R.id.btnShare).setOnClickListener(v -> ReportWriter.share(this));
         findViewById(R.id.btnPdf).setOnClickListener(v -> ReportWriter.sharePdf(this, month));
         findViewById(R.id.btnSetup).setOnClickListener(v -> nextSetupStep());
+        findViewById(R.id.btnSettings).setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
 
         Notifier.ensureChannels(this);
         Alarms.scheduleAll(this);
@@ -209,33 +219,50 @@ public class MainActivity extends Activity {
         todayOut.setText(r != null && r.hasOut() ? Calc.time(r.out) : "--:--");
 
         int required = cfg.requiredMinutes(today);
+        todayOtSub.setVisibility(View.GONE);
+        int otColor = R.color.t_purple;
         if (r != null && r.isOpen()) {
             int live = Calc.stay(r.in, Calc.minuteOfDay(LocalDateTime.now()));
-            todayStayLabel.setText("مدة البقاء حتى الآن");
+            todayStayLabel.setText("البقاء حتى الآن");
             todayStay.setText(Calc.dur(live));
             if (live >= required) {
-                todayOt.setTextColor(getColor(R.color.ok));
-                todayOt.setText("أوفر تايم حتى الآن: " + Calc.dur(live - required));
+                todayOtLabel.setText("أوفر تايم حتى الآن");
+                todayOt.setText(Calc.dur(live - required));
             } else {
-                todayOt.setTextColor(getColor(R.color.muted));
-                todayOt.setText("متبقٍ على نهاية الدوام: " + Calc.dur(required - live)
-                        + " (حتى " + Calc.time(r.in + required) + ")");
+                otColor = R.color.t_slate;
+                todayOtLabel.setText("متبقٍ على نهاية الدوام");
+                todayOt.setText(Calc.dur(required - live));
+                todayOtSub.setText("حتى " + Calc.time(r.in + required));
+                todayOtSub.setVisibility(View.VISIBLE);
             }
         } else if (r != null && r.stay() >= 0) {
             todayStayLabel.setText("مدة البقاء");
             todayStay.setText(Calc.dur(r.stay()));
             int ot = r.overtime(cfg), sh = r.shortage(cfg);
-            todayOt.setTextColor(getColor(sh > 0 ? R.color.bad : R.color.ok));
-            todayOt.setText(sh > 0 ? "نقص اليوم: " + Calc.dur(sh) : "أوفر تايم اليوم: " + Calc.dur(ot));
+            if (sh > 0) {
+                otColor = R.color.t_red;
+                todayOtLabel.setText("نقص اليوم");
+                todayOt.setText(Calc.dur(sh));
+            } else {
+                todayOtLabel.setText("أوفر تايم اليوم");
+                todayOt.setText(Calc.dur(ot));
+            }
         } else {
             todayStayLabel.setText("مدة البقاء");
             todayStay.setText("--");
-            todayOt.setText("");
+            todayOtLabel.setText("الأوفر تايم");
+            todayOt.setText("--");
         }
+        tint(otTile, otColor);
+        tint(hero, r != null && r.isOpen() ? R.color.t_green
+                : r != null && r.hasOut() ? R.color.t_indigo : R.color.t_slate);
         int late = r != null ? r.late(cfg) : 0;
         todayLate.setVisibility(late > 0 ? View.VISIBLE : View.GONE);
-        todayLate.setText("متأخر " + Calc.dur(late) + " (بعد " + Calc.time(cfg.lateAfter) + ")");
-        btnOut.setEnabled(r != null && r.hasIn());
+        todayLate.setText("متأخر " + Calc.dur(late));
+        boolean canOut = r != null && r.hasIn();
+        btnOut.setEnabled(canOut);
+        btnOut.setAlpha(canOut ? 1f : 0.45f);
+        presenceIcon.setImageResource(cfg.detectMode == Config.DETECT_LOCATION ? R.drawable.ic_pin : R.drawable.ic_wifi);
         wifiStatus.setText(Presence.describe(this, cfg));
 
         renderMonth(cfg);
@@ -253,7 +280,7 @@ public class MainActivity extends Activity {
         sumOt.setText(Calc.dur(s.overtime));
         sumShort.setText(Calc.dur(s.shortage));
         sumLate.setText(Calc.dur(s.late));
-        sumPay.setVisibility(cfg.hourlyRate() > 0 ? View.VISIBLE : View.GONE);
+        payRow.setVisibility(cfg.hourlyRate() > 0 ? View.VISIBLE : View.GONE);
         sumPay.setText("قيمة الأوفر تايم: " + ReportBuilder.money(s.overtimePay) + " ريال");
         chart.setData(month, records, cfg);
 
@@ -265,9 +292,9 @@ public class MainActivity extends Activity {
         for (Record r : newestFirst) {
             View row = inf.inflate(R.layout.item_record, recordList, false);
             ((TextView) row.findViewById(R.id.rDay)).setText(Calc.dayName(r.date));
-            ((TextView) row.findViewById(R.id.rDate)).setText(r.date.getDayOfMonth() + "/" + r.date.getMonthValue());
+            ((TextView) row.findViewById(R.id.rDate)).setText(String.valueOf(r.date.getDayOfMonth()));
             ((TextView) row.findViewById(R.id.rTimes)).setText(
-                    "حضور " + Calc.time(r.in) + "  •  انصراف " + Calc.time(r.out));
+                    "حضور\u00A0" + Calc.time(r.in) + "   •   انصراف\u00A0" + Calc.time(r.out));
 
             List<String> notes = new ArrayList<>();
             if (!cfg.isWorkDay(r.date)) notes.add("يوم عطلة");
@@ -339,11 +366,12 @@ public class MainActivity extends Activity {
             if (tmp.stay() >= 0) {
                 String pay = cfg.hourlyRate() > 0
                         ? " • " + ReportBuilder.money(tmp.overtimePay(cfg)) + " ريال" : "";
-                summary.setText("مدة البقاء " + Calc.dur(tmp.stay()) + " • أوفر تايم "
+                summary.setText("مدة البقاء " + Calc.dur(tmp.stay()) + "\nأوفر تايم "
                         + Calc.dur(tmp.overtime(cfg)) + pay + " • نقص " + Calc.dur(tmp.shortage(cfg)));
             } else {
                 summary.setText(cfg.isWorkDay(date) ? "" : "يوم عطلة: كل مدة العمل أوفر تايم");
             }
+            summary.setVisibility(summary.length() > 0 ? View.VISIBLE : View.GONE);
         };
         update.run();
 
@@ -498,6 +526,10 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         WifiMonitorService.sync(this, true);
         refresh();
+    }
+
+    private void tint(View v, int colorRes) {
+        v.setBackgroundTintList(android.content.res.ColorStateList.valueOf(getColor(colorRes)));
     }
 
     private void toast(String s) {

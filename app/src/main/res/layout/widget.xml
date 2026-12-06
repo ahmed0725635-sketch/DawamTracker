@@ -6,16 +6,33 @@
     android:background="@drawable/widget_bg"
     android:layoutDirection="rtl"
     android:orientation="vertical"
-    android:padding="12dp">
+    android:padding="14dp">
 
-    <TextView
-        android:id="@+id/wStatus"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:maxLines="2"
-        android:textColor="@color/primary"
-        android:textSize="14sp"
-        android:textStyle="bold" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:background="@drawable/widget_btn"
+            android:padding="5dp"
+            android:src="@drawable/ic_clock" />
+
+        <TextView
+            android:id="@+id/wStatus"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="2"
+            android:textColor="@color/text"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -23,7 +40,6 @@
         android:layout_weight="1"
         android:gravity="center_vertical"
         android:orientation="horizontal">
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -41,11 +57,11 @@
                 android:id="@+id/wIn"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
                 android:textColor="@color/text"
-                android:textSize="17sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -63,11 +79,11 @@
                 android:id="@+id/wOut"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
                 android:textColor="@color/text"
-                android:textSize="17sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
-
         <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
@@ -85,8 +101,9 @@
                 android:id="@+id/wTimer"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
                 android:textColor="@color/text"
-                android:textSize="17sp"
+                android:textSize="18sp"
                 android:textStyle="bold"
                 android:visibility="gone" />
 
@@ -94,8 +111,9 @@
                 android:id="@+id/wStay"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:maxLines="1"
                 android:textColor="@color/text"
-                android:textSize="17sp"
+                android:textSize="18sp"
                 android:textStyle="bold" />
         </LinearLayout>
     </LinearLayout>
@@ -111,6 +129,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:maxLines="1"
             android:textColor="@color/ok"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -118,24 +137,33 @@
         <Button
             android:id="@+id/wBtnIn"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
+            android:layout_height="wrap_content"
             android:background="@drawable/widget_btn"
+            android:minHeight="40dp"
             android:paddingStart="18dp"
+            android:paddingTop="8dp"
             android:paddingEnd="18dp"
+            android:paddingBottom="8dp"
             android:text="تسجيل حضور"
+            android:textAllCaps="false"
             android:textColor="#FFFFFF"
-            android:textSize="14sp" />
-
+            android:textSize="14sp"
+            android:textStyle="bold" />
         <Button
             android:id="@+id/wBtnOut"
             android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:background="@drawable/widget_btn"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_btn_out"
+            android:minHeight="40dp"
             android:paddingStart="18dp"
+            android:paddingTop="8dp"
             android:paddingEnd="18dp"
+            android:paddingBottom="8dp"
             android:text="تسجيل انصراف"
+            android:textAllCaps="false"
             android:textColor="#FFFFFF"
             android:textSize="14sp"
+            android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>
