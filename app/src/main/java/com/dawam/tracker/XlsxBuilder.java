@@ -99,8 +99,11 @@ public final class XlsxBuilder {
                 .dur(all.late, S_TOTAL_DUR).money(all.overtimePay, S_TOTAL_MONEY);
         if (cfg.hourlyRate() > 0) {
             sh.row();
-            sh.row().text("أجر الساعة: " + ReportBuilder.money(cfg.hourlyRate())
-                    + " • معامل الأوفر تايم: " + cfg.otRate + " • في العطل: " + cfg.holidayRate, S_TEXT);
+            String days = cfg.autoPayDays()
+                    ? "أجر الساعة = الراتب ÷ أيام الدوام في كل شهر ÷ ساعات الدوام (هذا الشهر: "
+                    + ReportBuilder.money(cfg.hourlyRate()) + ")"
+                    : "أجر الساعة: " + ReportBuilder.money(cfg.hourlyRate());
+            sh.row().text(days + " • معامل الأوفر تايم: " + cfg.otRate + " • في العطل: " + cfg.holidayRate, S_TEXT);
         }
         return sh.xml(3);
     }

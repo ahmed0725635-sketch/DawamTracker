@@ -40,7 +40,10 @@ public class SettingsActivity extends Activity {
 
     private Switch sAuto, sLate;
     private RadioGroup sDetect;
-    private EditText sSsid, sRadius, sHours, sGrace, sName, sSalary, sDivisor, sOtRate, sHolidayRate;
+    private EditText sSsid, sRadius, sHours, sGrace, sName, sSalary, sOtRate, sHolidayRate;
+    private RadioGroup sPayDays;
+    private TextView sPayHint;
+    private int fixedPayDays;
     private TextView sLocation;
 
     @Override
@@ -102,12 +105,30 @@ public class SettingsActivity extends Activity {
         sName = ui.edit(c4, cfg.employeeName, InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, "");
         ui.label(c4, "الراتب الأساسي الشهري بالريال (اتركه 0 إن لم ترد حساب المبلغ)");
         sSalary = ui.number(c4, plain(cfg.salary), true);
-        ui.label(c4, "أجر الساعة = الراتب ÷ عدد الأيام ÷ ساعات الدوام. عدد الأيام:");
-        sDivisor = ui.number(c4, String.valueOf(cfg.salaryDivisorDays), false);
+        ui.label(c4, "أجر الساعة = الراتب ÷ عدد أيام الشهر ÷ ساعات الدوام. عدد أيام الشهر:");
+        fixedPayDays = cfg.salaryDivisorDays > 0 ? cfg.salaryDivisorDays : 30;
+        sPayDays = ui.radios(c4, new String[]{
+                "تلقائي: أيام الدوام الفعلية في كل شهر",
+                fixedPayDays == 30 ? "ثابت: 30 يوماً لكل شهر (طريقة نظام العمل)"
+                        : "ثابت: " + fixedPayDays + " يوماً لكل شهر"},
+                cfg.autoPayDays() ? 0 : 1);
+        sPayHint = ui.body(c4, "");
+        sPayHint.setTextColor(getColor(R.color.ok));
+        sPayDays.setOnCheckedChangeListener((g, id) -> updatePayHint());
+        android.text.TextWatcher watcher = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable e) { updatePayHint(); }
+        };
+        sSalary.addTextChangedListener(watcher);
+        sHours.addTextChangedListener(watcher);
+        for (CheckBox b : dayBoxes) b.setOnCheckedChangeListener((v, c) -> updatePayHint());
         ui.label(c4, "معامل الأوفر تايم في أيام الدوام (نظام العمل: 1.5)");
         sOtRate = ui.number(c4, plain(cfg.otRate), true);
         ui.label(c4, "معامل الأوفر تايم في أيام العطلة");
         sHolidayRate = ui.number(c4, plain(cfg.holidayRate), true);
+        sOtRate.addTextChangedListener(watcher);
+        updatePayHint();
 
         // النسخ الاحتياطي
         LinearLayout c5 = ui.section(root, "النسخ الاحتياطي", R.drawable.ic_save, R.color.t_amber);
@@ -216,15 +237,11 @@ public class SettingsActivity extends Activity {
             return;
         }
         double salary = parseDouble(sSalary, -1);
-        int divisor = parseInt(sDivisor, -1);
+        int divisor = Ui.selectedIndex(sPayDays) == 0 ? Config.PAY_DAYS_AUTO : fixedPayDays;
         double otRate = parseDouble(sOtRate, -1);
         double holidayRate = parseDouble(sHolidayRate, -1);
         if (salary < 0) {
             error(sSalary, "أدخل رقماً صحيحاً");
-            return;
-        }
-        if (divisor < 1 || divisor > 31) {
-            error(sDivisor, "أدخل عدد أيام بين 1 و 31");
             return;
         }
         if (otRate < 0 || otRate > 10) {
@@ -281,6 +298,34 @@ public class SettingsActivity extends Activity {
         AttendanceEngine.recordEdited(this, null);
         Toast.makeText(this, "تم الحفظ", Toast.LENGTH_SHORT).show();
         finish();
+    }
+
+    /** يعرض أجر الساعة للشهر الحالي بالقيم المكتوبة الآن (قبل الحفظ) */
+    private void updatePayHint() {
+        if (sPayHint == null || sOtRate == null) return;
+        Config tmp = new Config();
+        tmp.salary = parseDouble(sSalary, 0);
+        int work = Calc.hoursToMinutes(sHours.getText().toString(), cfg.workMinutes);
+        tmp.workMinutes = work > 0 ? work : cfg.workMinutes;
+        int mask = 0;
+        for (int i = 0; i < WEEK.length; i++) if (dayBoxes[i].isChecked()) mask |= Config.bit(WEEK[i]);
+        tmp.workDaysMask = mask;
+        tmp.salaryDivisorDays = Ui.selectedIndex(sPayDays) == 0 ? Config.PAY_DAYS_AUTO : fixedPayDays;
+        java.time.YearMonth ym = java.time.YearMonth.now();
+        int days = tmp.payDays(ym);
+        if (tmp.salary <= 0) {
+            sPayHint.setText("أدخل الراتب لحساب أجر الساعة.");
+            return;
+        }
+        if (days <= 0) {
+            sPayHint.setText("اختر أيام الدوام أولاً.");
+            return;
+        }
+        double rate = tmp.hourlyRate(ym);
+        double ot = parseDouble(sOtRate, cfg.otRate);
+        sPayHint.setText(Calc.monthName(ym) + ": " + days + (tmp.autoPayDays() ? " يوم دوام" : " يوماً")
+                + "\nأجر الساعة " + ReportBuilder.money(rate) + " ريال، وساعة الأوفر تايم "
+                + ReportBuilder.money(rate * ot) + " ريال");
     }
 
     private static void error(EditText e, String msg) {

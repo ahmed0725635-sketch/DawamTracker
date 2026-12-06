@@ -235,7 +235,7 @@ public class SetupActivity extends Activity {
         lines.add("• الانصراف التلقائي من " + Calc.time(cfg.outStart) + " إلى " + Calc.time(cfg.outEnd)
                 + " بعد مهلة " + cfg.graceMinutes + " دقيقة");
         if (cfg.hourlyRate() > 0) {
-            lines.add("• أجر الساعة " + ReportBuilder.money(cfg.hourlyRate()) + " ريال، والأوفر تايم × " + cfg.otRate);
+            lines.add("• أجر الساعة هذا الشهر " + ReportBuilder.money(cfg.hourlyRate()) + " ريال، والأوفر تايم × " + cfg.otRate);
         }
         ui.body(content, String.join("\n", lines));
         ui.label(content, "أضف ويدجت «سجل الدوام» إلى الشاشة الرئيسية لتسجيل الحضور والانصراف بلمسة.");
