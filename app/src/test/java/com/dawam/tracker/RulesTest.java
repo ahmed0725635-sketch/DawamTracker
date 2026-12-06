@@ -189,6 +189,7 @@ public class RulesTest {
     public void overtimePay() {
         Config c = new Config();
         assertEquals(0, c.hourlyRate(), 0.0001);
+        c.salaryDivisorDays = 30;  // طريقة الأيام الثابتة
         c.salary = 5400;           // 5400 / 30 / 9 = 20 للساعة
         assertEquals(20, c.hourlyRate(), 0.0001);
         Record weekday = rec(SUNDAY, t(7, 0), t(18, 0));      // أوفر تايم ساعتان
@@ -202,6 +203,25 @@ public class RulesTest {
         assertEquals(60 + 140, s.overtimePay, 0.0001);
         assertEquals(1, s.lateDays);
         assertEquals(30, s.late);
+    }
+
+    @Test
+    public void autoPayDaysFollowsMonthAndWorkWeek() {
+        Config c = new Config();     // الافتراضي: تلقائي، والدوام من الأحد إلى الخميس
+        assertTrue(c.autoPayDays());
+        assertEquals(23, c.workDaysInMonth(java.time.YearMonth.of(2026, 12)));
+        assertEquals(20, c.workDaysInMonth(java.time.YearMonth.of(2026, 2)));
+        c.salary = 8280;             // 8280 / 23 / 9 = 40 للساعة في ديسمبر 2026
+        assertEquals(40, c.hourlyRate(java.time.YearMonth.of(2026, 12)), 0.0001);
+        assertEquals(46, c.hourlyRate(java.time.YearMonth.of(2026, 2)), 0.0001);
+        // يوم في ديسمبر يُحسب بأجر ديسمبر: ساعتا أوفر تايم × 40 × 1.5
+        Record r = new Record(java.time.LocalDate.of(2026, 12, 6));
+        r.in = t(7, 0);
+        r.out = t(18, 0);
+        assertEquals(2 * 40 * 1.5, r.overtimePay(c), 0.0001);
+        // ستة أيام دوام في الأسبوع ترفع عدد الأيام وتخفض أجر الساعة
+        c.workDaysMask |= Config.bit(java.time.DayOfWeek.SATURDAY);
+        assertEquals(27, c.workDaysInMonth(java.time.YearMonth.of(2026, 12)));
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.dawam.tracker;
 
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.YearMonth;
 
 /** إعدادات الدوام. كل الأوقات بالدقائق من بداية اليوم (مثلاً 05:30 = 330). */
 public final class Config {
@@ -40,7 +41,9 @@ public final class Config {
     /** الراتب الأساسي الشهري لحساب قيمة الأوفر تايم (0 = لا يُحسب) */
     public double salary = 0;
     /** أجر الساعة = الراتب ÷ عدد الأيام ÷ ساعات الدوام */
-    public int salaryDivisorDays = 30;
+    /** عدد الأيام الذي يُقسم عليه الراتب، أو PAY_DAYS_AUTO لأيام الدوام الفعلية في كل شهر */
+    public int salaryDivisorDays = PAY_DAYS_AUTO;
+    public static final int PAY_DAYS_AUTO = 0;
     /** معامل الأوفر تايم في أيام الدوام وفي أيام العطلة */
     public double otRate = 1.5;
     public double holidayRate = 1.5;
@@ -88,16 +91,38 @@ public final class Config {
         return lateCheckIn && !inCheckInWindow(minute) && inWindow(minute, inEnd, outStart) && minute != outStart;
     }
 
-    /** أجر الساعة الأساسي */
-    public double hourlyRate() {
-        if (salary <= 0 || salaryDivisorDays <= 0 || workMinutes <= 0) return 0;
-        return salary / salaryDivisorDays / (workMinutes / 60.0);
+    /** عدد أيام الدوام في شهر حسب أيام الدوام المختارة في الأسبوع */
+    public int workDaysInMonth(YearMonth ym) {
+        int n = 0;
+        for (int d = 1; d <= ym.lengthOfMonth(); d++) if (isWorkDay(ym.atDay(d))) n++;
+        return n;
     }
 
-    /** قيمة الأوفر تايم ليوم معيّن */
+    /** عدد الأيام الذي يُقسم عليه الراتب في شهر معيّن */
+    public int payDays(YearMonth ym) {
+        return salaryDivisorDays > 0 ? salaryDivisorDays : workDaysInMonth(ym);
+    }
+
+    public boolean autoPayDays() {
+        return salaryDivisorDays <= 0;
+    }
+
+    /** أجر الساعة الأساسي في شهر معيّن */
+    public double hourlyRate(YearMonth ym) {
+        int days = payDays(ym);
+        if (salary <= 0 || days <= 0 || workMinutes <= 0) return 0;
+        return salary / days / (workMinutes / 60.0);
+    }
+
+    /** أجر الساعة في الشهر الحالي */
+    public double hourlyRate() {
+        return hourlyRate(YearMonth.now());
+    }
+
+    /** قيمة الأوفر تايم ليوم معيّن (بأجر الساعة في شهر ذلك اليوم) */
     public double overtimePay(LocalDate date, int overtimeMinutes) {
         double rate = isWorkDay(date) ? otRate : holidayRate;
-        return overtimeMinutes / 60.0 * hourlyRate() * rate;
+        return overtimeMinutes / 60.0 * hourlyRate(YearMonth.from(date)) * rate;
     }
 
     /** دقائق التأخير (أيام الدوام فقط) */
