@@ -60,9 +60,22 @@ public final class Calc {
     }
 
     /** يحوّل "9" أو "8.5" ساعات إلى دقائق */
+    /** يحوّل الأرقام العربية (٠١٢…) والفارسية إلى 0-9، والفاصلة العشرية العربية إلى نقطة */
+    public static String westernDigits(String s) {
+        if (s == null) return "";
+        StringBuilder b = new StringBuilder(s.length());
+        for (char ch : s.toCharArray()) {
+            if (ch >= '\u0660' && ch <= '\u0669') b.append((char) ('0' + ch - '\u0660'));
+            else if (ch >= '\u06F0' && ch <= '\u06F9') b.append((char) ('0' + ch - '\u06F0'));
+            else if (ch == '\u066B' || ch == ',') b.append('.');
+            else if (ch != '\u066C') b.append(ch);
+        }
+        return b.toString().trim();
+    }
+
     public static int hoursToMinutes(String text, int fallback) {
         try {
-            double h = Double.parseDouble(text.trim().replace(',', '.'));
+            double h = Double.parseDouble(westernDigits(text));
             if (h < 0 || h > 24) return fallback;
             return (int) Math.round(h * 60);
         } catch (RuntimeException e) {

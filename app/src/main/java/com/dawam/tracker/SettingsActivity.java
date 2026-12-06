@@ -296,7 +296,7 @@ public class SettingsActivity extends Activity {
 
     static int parseInt(EditText e, int fallback) {
         try {
-            return Integer.parseInt(e.getText().toString().trim());
+            return Integer.parseInt(Calc.westernDigits(e.getText().toString()));
         } catch (NumberFormatException ex) {
             return fallback;
         }
@@ -304,7 +304,7 @@ public class SettingsActivity extends Activity {
 
     static double parseDouble(EditText e, double fallback) {
         try {
-            String s = e.getText().toString().trim().replace(',', '.');
+            String s = Calc.westernDigits(e.getText().toString());
             return s.isEmpty() ? 0 : Double.parseDouble(s);
         } catch (NumberFormatException ex) {
             return fallback;
