@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- ساعة -->
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M54,30a24,24 0,1 0,24 24,24 24,0 0,0 -24,-24ZM54,72a18,18 0,1 1,18 -18,18 18,0 0,1 -18,18Z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M51,40h6v13.2l9.5,5.6 -3,5.2L51,56.8Z" />
+</vector>
