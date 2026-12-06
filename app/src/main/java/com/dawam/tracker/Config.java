@@ -17,6 +17,10 @@ public final class Config {
     public int outEnd = 23 * 60;
     /** مهلة الانصراف بعد قطع الشبكة */
     public int graceMinutes = 60;
+    /** استراحة غير محسوبة من وقت العمل (دقائق)، تُخصم من مدة البقاء */
+    public int breakMinutes = 0;
+    /** لا تُخصم الاستراحة إلا مما زاد على 5 ساعات بقاء (نظام العمل: لا يزيد العمل المتواصل على 5 ساعات) */
+    public static final int BREAK_AFTER = 300;
     public int reminderAt = 8 * 60;
     public int resetAt = 23 * 60 + 50;
     /** أيام الدوام: البت رقم DayOfWeek.getValue() (الاثنين=1 ... الأحد=7) */
@@ -154,6 +158,17 @@ public final class Config {
     }
 
     /** الدقائق المطلوبة في هذا اليوم (صفر في أيام العطلة، فيصبح كل العمل أوفر تايم) */
+    /** مدة العمل الفعلي = مدة البقاء − الاستراحة (بعد أول 5 ساعات) */
+    public int workedMinutes(int stay) {
+        if (stay < 0) return stay;
+        return stay - Math.min(breakMinutes, Math.max(0, stay - BREAK_AFTER));
+    }
+
+    /** مدة البقاء اللازمة ليبلغ العمل الفعلي عدداً معيّناً من الدقائق */
+    public int stayNeeded(int workMinutes) {
+        return workMinutes <= BREAK_AFTER ? workMinutes : workMinutes + breakMinutes;
+    }
+
     public int requiredMinutes(LocalDate d) {
         return isWorkDay(d) ? workMinutes : 0;
     }

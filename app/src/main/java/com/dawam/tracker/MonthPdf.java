@@ -118,7 +118,8 @@ final class MonthPdf {
         if (!cfg.employeeName.isEmpty()) {
             y += 2 + text("الموظف: " + cfg.employeeName, bold, M, y + 2, W - 2 * M, Layout.Alignment.ALIGN_NORMAL);
         }
-        y += 2 + text("ساعات الدوام الرسمية: " + Calc.minutesToHours(cfg.workMinutes) + " ساعات يومياً",
+        y += 2 + text("ساعات العمل الرسمية: " + Calc.minutesToHours(cfg.workMinutes) + " ساعات يومياً"
+                + (cfg.breakMinutes > 0 ? " • الاستراحة " + cfg.breakMinutes + " دقيقة (تُخصم من البقاء)" : ""),
                 small, M, y + 2, W - 2 * M, Layout.Alignment.ALIGN_NORMAL);
         y += 10;
     }

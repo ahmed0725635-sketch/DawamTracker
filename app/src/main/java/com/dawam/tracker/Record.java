@@ -35,18 +35,23 @@ public final class Record {
         return Calc.stay(in, out);
     }
 
-    /** الأوفر تايم = مدة البقاء − ساعات الدوام الرسمية */
+    /** مدة العمل الفعلي (البقاء بعد خصم الاستراحة)، أو NONE */
+    public int worked(Config c) {
+        return c.workedMinutes(stay());
+    }
+
+    /** الأوفر تايم = العمل الفعلي − ساعات الدوام الرسمية */
     public int overtime(Config c) {
-        int s = stay();
-        if (s < 0) return 0;
-        return Math.max(0, s - c.requiredMinutes(date));
+        int w = worked(c);
+        if (w < 0) return 0;
+        return Math.max(0, w - c.requiredMinutes(date));
     }
 
     /** النقص عن ساعات الدوام الرسمية */
     public int shortage(Config c) {
-        int s = stay();
-        if (s < 0) return 0;
-        return Math.max(0, c.requiredMinutes(date) - s);
+        int w = worked(c);
+        if (w < 0) return 0;
+        return Math.max(0, c.requiredMinutes(date) - w);
     }
 
     public int late(Config c) {

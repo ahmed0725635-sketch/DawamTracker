@@ -199,6 +199,11 @@
                 <TextView
                     android:id="@+id/todayStay"
                     style="@style/TileValue" />
+
+                <TextView
+                    android:id="@+id/todayWorked"
+                    style="@style/TileSub"
+                    android:visibility="gone" />
             </LinearLayout>
             <Space
                 android:layout_width="10dp"

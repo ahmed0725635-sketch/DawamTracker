@@ -33,6 +33,10 @@ public class SettingsActivity extends Activity {
             "بداية نافذة الانصراف", "نهاية نافذة الانصراف",
             "تذكير إذا لم يُسجَّل الحضور", "إعادة الضبط إذا نُسي الانصراف"};
 
+    static final String BREAK_HELP = "تُخصم الاستراحة من مدة البقاء قبل حساب الأوفر تايم. "
+            + "مثال: دوام من 8 ص إلى 5 م فيه ساعة استراحة = 8 ساعات عمل و60 دقيقة استراحة، "
+            + "فالبقاء من 6 ص إلى 5 م = 10 ساعات عمل = ساعتا أوفر تايم.";
+
     private Ui ui;
     private Config cfg;
     private final int[] times = new int[TIME_LABELS.length];
@@ -40,7 +44,7 @@ public class SettingsActivity extends Activity {
 
     private Switch sAuto, sLate;
     private RadioGroup sDetect;
-    private EditText sSsid, sRadius, sHours, sGrace, sName, sSalary, sOtRate, sHolidayRate;
+    private EditText sSsid, sRadius, sHours, sBreak, sGrace, sName, sSalary, sOtRate, sHolidayRate;
     private RadioGroup sPayDays;
     private TextView sPayHint;
     private int fixedPayDays;
@@ -84,8 +88,11 @@ public class SettingsActivity extends Activity {
 
         // أوقات الدوام
         LinearLayout c2 = ui.section(root, "أوقات الدوام", R.drawable.ic_clock, R.color.t_blue);
-        ui.label(c2, "ساعات الدوام الرسمية (مثال: 9 أو 8.5)");
+        ui.label(c2, "ساعات العمل الرسمية يومياً بدون الاستراحة (مثال: 8 أو 8.5)");
         sHours = ui.number(c2, Calc.minutesToHours(cfg.workMinutes), true);
+        ui.label(c2, "الاستراحة غير المحسوبة من العمل (دقيقة، 0 إن لم توجد)");
+        sBreak = ui.number(c2, String.valueOf(cfg.breakMinutes), false);
+        ui.label(c2, BREAK_HELP);
         ui.label(c2, "مهلة الانصراف بعد الخروج (دقيقة)");
         sGrace = ui.number(c2, String.valueOf(cfg.graceMinutes), false);
         sLate = ui.toggle(c2, "تسجيل الحضور المتأخر تلقائياً (بعد نافذة الحضور)", cfg.lateCheckIn);
@@ -226,6 +233,11 @@ public class SettingsActivity extends Activity {
             error(sHours, "أدخل عدد ساعات صحيحاً");
             return;
         }
+        int brk = parseInt(sBreak, -1);
+        if (brk < 0 || brk > 240) {
+            error(sBreak, "أدخل عدد دقائق بين 0 و 240");
+            return;
+        }
         int grace = parseInt(sGrace, -1);
         if (grace < 0 || grace > 600) {
             error(sGrace, "أدخل عدد دقائق بين 0 و 600");
@@ -277,6 +289,7 @@ public class SettingsActivity extends Activity {
         cfg.workRadius = radius;
         cfg.workMinutes = work;
         cfg.graceMinutes = grace;
+        cfg.breakMinutes = brk;
         cfg.lateCheckIn = sLate.isChecked();
         cfg.inStart = times[0];
         cfg.inEnd = times[1];

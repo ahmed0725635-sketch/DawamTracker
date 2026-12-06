@@ -42,7 +42,7 @@ public class SetupActivity extends Activity {
 
     // حقول الخطوات
     private RadioGroup detect;
-    private EditText ssid, hours, salary, name;
+    private EditText ssid, hours, breakMin, salary, name;
     private TextView locationText;
     private final CheckBox[] dayBoxes = new CheckBox[SettingsActivity.WEEK.length];
 
@@ -136,7 +136,7 @@ public class SetupActivity extends Activity {
         collect(); // حفظ ما كتبه المستخدم قبل إعادة بناء الخطوة
         content.removeAllViews();
         detect = null;
-        ssid = hours = salary = name = null;
+        ssid = hours = breakMin = salary = name = null;
         locationText = null;
         progress.setText("الخطوة " + (step + 1) + " من " + STEPS);
         for (int i = 0; i < STEPS; i++) {
@@ -211,8 +211,11 @@ public class SetupActivity extends Activity {
 
     private void work() {
         ui.hero(content, R.drawable.ic_calendar, R.color.t_green, "دوامك وراتبك");
-        ui.label(content, "ساعات الدوام الرسمية يومياً");
+        ui.label(content, "ساعات العمل الرسمية يومياً بدون الاستراحة");
         hours = ui.number(content, Calc.minutesToHours(cfg.workMinutes), true);
+        ui.label(content, "الاستراحة غير المحسوبة (دقيقة، 0 إن لم توجد)");
+        breakMin = ui.number(content, String.valueOf(cfg.breakMinutes), false);
+        ui.label(content, SettingsActivity.BREAK_HELP);
         ui.label(content, "أيام الدوام");
         System.arraycopy(ui.dayChips(content, SettingsActivity.WEEK_NAMES, SettingsActivity.workDays(cfg)),
                 0, dayBoxes, 0, dayBoxes.length);
@@ -229,7 +232,8 @@ public class SetupActivity extends Activity {
         if (cfg.usesWifi() && cfg.hasSsid()) lines.add("• شبكة العمل: " + cfg.ssid);
         if (cfg.usesLocation() && cfg.hasWorkLocation()) lines.add("• موقع العمل محفوظ (نصف قطر " + cfg.workRadius + " م)");
         if (!cfg.detectionConfigured()) lines.add("• لم يُحدَّد مكان العمل بعد: أكمله من الإعدادات");
-        lines.add("• الدوام " + Calc.minutesToHours(cfg.workMinutes) + " ساعات");
+        lines.add("• العمل " + Calc.minutesToHours(cfg.workMinutes) + " ساعات يومياً"
+                + (cfg.breakMinutes > 0 ? " + استراحة " + cfg.breakMinutes + " دقيقة" : ""));
         lines.add("• الحضور التلقائي من " + Calc.time(cfg.inStart) + " إلى " + Calc.time(cfg.inEnd)
                 + (cfg.lateCheckIn ? "، والمتأخر حتى " + Calc.time(cfg.outStart) : ""));
         lines.add("• الانصراف التلقائي من " + Calc.time(cfg.outStart) + " إلى " + Calc.time(cfg.outEnd)
@@ -249,6 +253,8 @@ public class SetupActivity extends Activity {
         if (hours != null) {
             int m = Calc.hoursToMinutes(hours.getText().toString(), -1);
             if (m > 0) cfg.workMinutes = m;
+            int b = breakMin == null ? -1 : SettingsActivity.parseInt(breakMin, -1);
+            if (b >= 0 && b <= 240) cfg.breakMinutes = b;
             int mask = 0;
             for (int i = 0; i < dayBoxes.length; i++) {
                 if (dayBoxes[i] != null && dayBoxes[i].isChecked()) mask |= Config.bit(SettingsActivity.WEEK[i]);

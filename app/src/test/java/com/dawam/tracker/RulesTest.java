@@ -206,6 +206,34 @@ public class RulesTest {
     }
 
     @Test
+    public void breakIsDeductedFromStay() {
+        Config c = new Config();
+        c.workMinutes = t(8, 0);    // 8 ساعات عمل
+        c.breakMinutes = 60;        // دوام 8 ص – 5 م بساعة استراحة
+        // 6 ص – 5 م: بقاء 11 ساعة، عمل 10، أوفر تايم ساعتان (وليس 3)
+        Record early = rec(SUNDAY, t(6, 0), t(17, 0));
+        assertEquals(t(11, 0), early.stay());
+        assertEquals(t(10, 0), early.worked(c));
+        assertEquals(t(2, 0), early.overtime(c));
+        // 8 ص – 5 م: دوام كامل بلا أوفر تايم ولا نقص
+        Record normal = rec(SUNDAY, t(8, 0), t(17, 0));
+        assertEquals(0, normal.overtime(c));
+        assertEquals(0, normal.shortage(c));
+        // بقاء قصير (أقل من 5 ساعات) لا تُخصم منه استراحة
+        assertEquals(t(3, 0), rec(FRIDAY, t(8, 0), t(11, 0)).worked(c));
+        assertEquals(t(3, 0), rec(FRIDAY, t(8, 0), t(11, 0)).overtime(c));
+        // الخصم تدريجي بعد الساعة الخامسة
+        assertEquals(t(5, 0), c.workedMinutes(t(5, 30)));
+        assertEquals(t(5, 0), c.workedMinutes(t(6, 0)));
+        assertEquals(t(5, 30), c.workedMinutes(t(6, 30)));
+        // وقت الانصراف المتوقع: 8 ساعات عمل تحتاج 9 ساعات بقاء
+        assertEquals(t(9, 0), c.stayNeeded(c.workMinutes));
+        // بدون استراحة لا يتغير شيء
+        c.breakMinutes = 0;
+        assertEquals(t(3, 0), early.overtime(c));
+    }
+
+    @Test
     public void autoPayDaysFollowsMonthAndWorkWeek() {
         Config c = new Config();     // الافتراضي: تلقائي، والدوام من الأحد إلى الخميس
         assertTrue(c.autoPayDays());
