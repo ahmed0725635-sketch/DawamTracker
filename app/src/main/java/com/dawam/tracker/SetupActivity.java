@@ -38,6 +38,7 @@ public class SetupActivity extends Activity {
     private LinearLayout content;
     private Button back, next;
     private TextView progress;
+    private LinearLayout dots;
 
     // حقول الخطوات
     private RadioGroup detect;
@@ -58,8 +59,22 @@ public class SetupActivity extends Activity {
 
         progress = new TextView(this);
         progress.setTextColor(getColor(R.color.muted));
+        progress.setTextSize(13);
         progress.setPadding(ui.dp(20), ui.dp(14), ui.dp(20), 0);
         root.addView(progress);
+
+        // شريط تقدّم من مقاطع
+        dots = new LinearLayout(this);
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        dots.setPadding(ui.dp(20), ui.dp(8), ui.dp(20), ui.dp(4));
+        for (int i = 0; i < STEPS; i++) {
+            android.view.View d = new android.view.View(this);
+            d.setBackgroundResource(R.drawable.tile_bg);
+            LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(0, ui.dp(6), 1);
+            if (i > 0) dl.setMarginStart(ui.dp(6));
+            dots.addView(d, dl);
+        }
+        root.addView(dots);
 
         ScrollView scroll = new ScrollView(this);
         content = new LinearLayout(this);
@@ -72,15 +87,14 @@ public class SetupActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(16));
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        back = new Button(this, null, 0, R.style.SecondaryButton);
-        back.setText("السابق");
+        back = ui.newButton("السابق", R.style.SecondaryButton);
         back.setOnClickListener(v -> go(step - 1));
-        next = new Button(this, null, 0, R.style.PrimaryButton);
+        next = ui.newButton("", R.style.PrimaryButton);
         next.setOnClickListener(v -> onNext());
-        LinearLayout.LayoutParams lpBack = new LinearLayout.LayoutParams(0, ui.dp(52), 1);
-        lpBack.setMarginEnd(ui.dp(8));
+        LinearLayout.LayoutParams lpBack = new LinearLayout.LayoutParams(0, -2, 1);
+        lpBack.setMarginEnd(ui.dp(10));
         bar.addView(back, lpBack);
-        bar.addView(next, new LinearLayout.LayoutParams(0, ui.dp(52), 2));
+        bar.addView(next, new LinearLayout.LayoutParams(0, -2, 2));
         root.addView(bar);
         setContentView(root);
     }
@@ -125,6 +139,10 @@ public class SetupActivity extends Activity {
         ssid = hours = salary = name = null;
         locationText = null;
         progress.setText("الخطوة " + (step + 1) + " من " + STEPS);
+        for (int i = 0; i < STEPS; i++) {
+            dots.getChildAt(i).setBackgroundTintList(android.content.res.ColorStateList.valueOf(
+                    getColor(i <= step ? R.color.primary : R.color.divider)));
+        }
         back.setVisibility(step == 0 ? android.view.View.INVISIBLE : android.view.View.VISIBLE);
         next.setText(step == 0 ? "ابدأ الإعداد" : step == STEPS - 1 ? "ابدأ الاستخدام" : "التالي");
         switch (step) {
@@ -138,17 +156,17 @@ public class SetupActivity extends Activity {
     }
 
     private void welcome() {
-        ui.heading(content, "مرحباً بك في سجل الدوام");
-        ui.body(content, "\nيسجّل التطبيق حضورك وانصرافك تلقائياً عند وصولك إلى العمل ومغادرته، "
+        ui.hero(content, R.drawable.ic_clock, R.color.t_blue, "مرحباً بك في سجل الدوام");
+        ui.body(content, "يسجّل التطبيق حضورك وانصرافك تلقائياً عند وصولك إلى العمل ومغادرته، "
                 + "ويحسب الأوفر تايم وقيمته، ويحفظ تقريراً شهرياً بصيغة Excel وPDF.\n\n"
                 + "سنحتاج دقيقة واحدة لضبط بعض الإعدادات.");
-        ui.label(content, "\nهل أعدت تثبيت التطبيق ولديك نسخة احتياطية؟");
+        ui.label(content, "هل أعدت تثبيت التطبيق ولديك نسخة احتياطية؟");
         ui.secondary(content, "استعادة نسخة احتياطية", v -> BackupActions.pickFile(this));
     }
 
     private void permissions() {
-        ui.heading(content, "الصلاحيات الأساسية");
-        ui.body(content, "\nأندرويد يشترط صلاحية الموقع لقراءة اسم شبكة الوايفاي. "
+        ui.hero(content, R.drawable.ic_shield, R.color.t_purple, "الصلاحيات الأساسية");
+        ui.body(content, "أندرويد يشترط صلاحية الموقع لقراءة اسم شبكة الوايفاي. "
                 + "التطبيق لا يرسل موقعك إلى أي مكان؛ كل البيانات تبقى في جوالك.");
         ui.statusRow(content, WifiUtil.hasFineLocation(this), "صلاحية الموقع", "منح صلاحية الموقع",
                 v -> requestBasic());
@@ -157,7 +175,7 @@ public class SetupActivity extends Activity {
     }
 
     private void detection() {
-        ui.heading(content, "كيف نعرف أنك في العمل؟");
+        ui.hero(content, R.drawable.ic_wifi, R.color.t_teal, "كيف نعرف أنك في العمل؟");
         detect = ui.radios(content, SettingsActivity.DETECT_OPTIONS, cfg.detectMode);
 
         ui.label(content, "اسم شبكة الوايفاي في العمل");
@@ -180,7 +198,7 @@ public class SetupActivity extends Activity {
     }
 
     private void background() {
-        ui.heading(content, "ليعمل التطبيق وهو مغلق");
+        ui.hero(content, R.drawable.ic_battery, R.color.t_orange, "ليعمل التطبيق وهو مغلق");
         ui.statusRow(content, WifiUtil.hasBackgroundLocation(this),
                 "الموقع «طوال الوقت»", "السماح طوال الوقت", v -> requestBackground());
         ui.statusRow(content, WifiUtil.isLocationEnabled(this),
@@ -188,18 +206,16 @@ public class SetupActivity extends Activity {
                 v -> startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)));
         ui.statusRow(content, batteryOk(),
                 "مستثنى من توفير البطارية", "استثناء التطبيق", v -> requestBattery());
-        ui.label(content, "\nبدون هذه الخطوات قد لا يُسجَّل الحضور والانصراف إلا عند فتح التطبيق.");
+        ui.label(content, "بدون هذه الخطوات قد لا يُسجَّل الحضور والانصراف إلا عند فتح التطبيق.");
     }
 
     private void work() {
-        ui.heading(content, "دوامك وراتبك");
+        ui.hero(content, R.drawable.ic_calendar, R.color.t_green, "دوامك وراتبك");
         ui.label(content, "ساعات الدوام الرسمية يومياً");
         hours = ui.number(content, Calc.minutesToHours(cfg.workMinutes), true);
         ui.label(content, "أيام الدوام");
-        for (int i = 0; i < SettingsActivity.WEEK.length; i++) {
-            dayBoxes[i] = ui.check(content, SettingsActivity.WEEK_NAMES[i],
-                    (cfg.workDaysMask & Config.bit(SettingsActivity.WEEK[i])) != 0);
-        }
+        System.arraycopy(ui.dayChips(content, SettingsActivity.WEEK_NAMES, SettingsActivity.workDays(cfg)),
+                0, dayBoxes, 0, dayBoxes.length);
         ui.label(content, "الراتب الأساسي بالريال لحساب قيمة الأوفر تايم (اختياري)");
         salary = ui.number(content, cfg.salary > 0 ? SettingsActivity.plain(cfg.salary) : "", true);
         ui.label(content, "اسمك (يظهر في التقارير، اختياري)");
@@ -208,21 +224,21 @@ public class SetupActivity extends Activity {
     }
 
     private void done() {
-        ui.heading(content, "كل شيء جاهز ✓");
+        ui.hero(content, R.drawable.ic_check, R.color.t_green, "كل شيء جاهز");
         List<String> lines = new ArrayList<>();
         if (cfg.usesWifi() && cfg.hasSsid()) lines.add("• شبكة العمل: " + cfg.ssid);
         if (cfg.usesLocation() && cfg.hasWorkLocation()) lines.add("• موقع العمل محفوظ (نصف قطر " + cfg.workRadius + " م)");
         if (!cfg.detectionConfigured()) lines.add("• لم يُحدَّد مكان العمل بعد: أكمله من الإعدادات");
         lines.add("• الدوام " + Calc.minutesToHours(cfg.workMinutes) + " ساعات");
-        lines.add("• الحضور التلقائي " + Calc.time(cfg.inStart) + "–" + Calc.time(cfg.inEnd)
-                + (cfg.lateCheckIn ? " (والمتأخر حتى " + Calc.time(cfg.outStart) + ")" : ""));
-        lines.add("• الانصراف التلقائي " + Calc.time(cfg.outStart) + "–" + Calc.time(cfg.outEnd)
+        lines.add("• الحضور التلقائي من " + Calc.time(cfg.inStart) + " إلى " + Calc.time(cfg.inEnd)
+                + (cfg.lateCheckIn ? "، والمتأخر حتى " + Calc.time(cfg.outStart) : ""));
+        lines.add("• الانصراف التلقائي من " + Calc.time(cfg.outStart) + " إلى " + Calc.time(cfg.outEnd)
                 + " بعد مهلة " + cfg.graceMinutes + " دقيقة");
         if (cfg.hourlyRate() > 0) {
             lines.add("• أجر الساعة " + ReportBuilder.money(cfg.hourlyRate()) + " ريال، والأوفر تايم × " + cfg.otRate);
         }
-        ui.body(content, "\n" + String.join("\n", lines));
-        ui.label(content, "\nأضف ويدجت «سجل الدوام» إلى الشاشة الرئيسية لتسجيل الحضور والانصراف بلمسة.");
+        ui.body(content, String.join("\n", lines));
+        ui.label(content, "أضف ويدجت «سجل الدوام» إلى الشاشة الرئيسية لتسجيل الحضور والانصراف بلمسة.");
     }
 
     /* ------------------------- جمع القيم ------------------------- */

@@ -9,7 +9,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:padding="14dp">
 
         <!-- الإعداد الناقص -->
         <LinearLayout
@@ -18,19 +18,34 @@
             android:background="@drawable/setup_bg"
             android:visibility="gone">
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="أكمل الإعداد ليعمل التسجيل التلقائي"
-                android:textColor="@color/warn"
-                android:textSize="16sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageView
+                    style="@style/TileIcon"
+                    android:background="@drawable/tile_bg"
+                    android:backgroundTint="@color/t_amber"
+                    android:src="@drawable/ic_alert" />
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:text="أكمل الإعداد ليعمل التسجيل التلقائي"
+                    android:textColor="@color/warn"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/setupText"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="10dp"
                 android:lineSpacingExtra="4dp"
                 android:textColor="@color/text"
                 android:textSize="14sp" />
@@ -39,123 +54,221 @@
                 android:id="@+id/btnSetup"
                 style="@style/PrimaryButton"
                 android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="12dp"
                 android:text="إكمال الإعداد" />
         </LinearLayout>
 
-        <!-- اليوم -->
-        <LinearLayout style="@style/Card">
+        <!-- حالة اليوم -->
+        <LinearLayout
+            android:id="@+id/hero"
+            style="@style/Card"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/tile_bg"
+            android:backgroundTint="@color/t_slate"
+            android:padding="18dp">
 
             <TextView
                 android:id="@+id/todayDate"
-                style="@style/Label" />
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/on_tile_soft"
+                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/status"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:textColor="@color/primary"
-                android:textSize="20sp"
+                android:textColor="@color/on_tile"
+                android:textSize="22sp"
                 android:textStyle="bold" />
 
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
-                android:baselineAligned="false"
-                android:orientation="horizontal">
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Label"
-                        android:text="الحضور" />
-
-                    <TextView
-                        android:id="@+id/todayIn"
-                        style="@style/Value" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        style="@style/Label"
-                        android:text="الانصراف" />
-
-                    <TextView
-                        android:id="@+id/todayOut"
-                        style="@style/Value" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/todayStayLabel"
-                        style="@style/Label"
-                        android:text="مدة البقاء" />
-
-                    <TextView
-                        android:id="@+id/todayStay"
-                        style="@style/Value" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/todayOt"
-                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:textColor="@color/ok"
-                android:textSize="15sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/todayLate"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:textColor="@color/warn"
-                android:textSize="14sp"
-                android:visibility="gone" />
-
-            <TextView
-                android:id="@+id/wifiStatus"
-                style="@style/Label"
-                android:layout_marginTop="10dp" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="14dp"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <Button
-                    android:id="@+id/btnIn"
-                    style="@style/PrimaryButton"
-                    android:layout_width="0dp"
-                    android:layout_marginEnd="6dp"
-                    android:layout_weight="1"
-                    android:text="تسجيل حضور" />
+                <ImageView
+                    android:id="@+id/presenceIcon"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_wifi"
+                    android:tint="@color/on_tile_soft" />
 
-                <Button
-                    android:id="@+id/btnOut"
-                    style="@style/PrimaryButton"
+                <TextView
+                    android:id="@+id/wifiStatus"
                     android:layout_width="0dp"
-                    android:layout_marginStart="6dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
+                    android:textColor="@color/on_tile_soft"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+            <LinearLayout
+                style="@style/Tile"
+                android:backgroundTint="@color/t_green">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        style="@style/TileIcon"
+                        android:src="@drawable/ic_in" />
+
+                    <TextView
+                        style="@style/TileLabel"
+                        android:text="الحضور" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/todayIn"
+                    style="@style/TileValue" />
+                <TextView
+                    android:id="@+id/todayLate"
+                    style="@style/TileSub"
+                    android:visibility="gone" />
+            </LinearLayout>
+            <Space
+                android:layout_width="10dp"
+                android:layout_height="match_parent" />
+            <LinearLayout
+                style="@style/Tile"
+                android:backgroundTint="@color/t_orange">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        style="@style/TileIcon"
+                        android:src="@drawable/ic_out" />
+
+                    <TextView
+                        style="@style/TileLabel"
+                        android:text="الانصراف" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/todayOut"
+                    style="@style/TileValue" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+            <LinearLayout
+                style="@style/Tile"
+                android:backgroundTint="@color/t_blue">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        style="@style/TileIcon"
+                        android:src="@drawable/ic_clock" />
+
+                    <TextView android:id="@+id/todayStayLabel"
+                        style="@style/TileLabel"
+                        android:text="مدة البقاء" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/todayStay"
+                    style="@style/TileValue" />
+            </LinearLayout>
+            <Space
+                android:layout_width="10dp"
+                android:layout_height="match_parent" />
+            <LinearLayout android:id="@+id/otTile"
+                style="@style/Tile"
+                android:backgroundTint="@color/t_purple">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        style="@style/TileIcon"
+                        android:src="@drawable/ic_trend" />
+
+                    <TextView android:id="@+id/todayOtLabel"
+                        style="@style/TileLabel"
+                        android:text="الأوفر تايم" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/todayOt"
+                    style="@style/TileValue" />
+                <TextView
+                    android:id="@+id/todayOtSub"
+                    style="@style/TileSub"
+                    android:visibility="gone" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="14dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+            <LinearLayout
+                android:id="@+id/btnIn"
+                style="@style/ActionTile"
+                android:backgroundTint="@color/t_green">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_in" />
+
+                <TextView
+                    style="@style/ActionLabel"
+                    android:text="تسجيل حضور" />
+            </LinearLayout>
+            <Space
+                android:layout_width="10dp"
+                android:layout_height="match_parent" />
+            <LinearLayout
+                android:id="@+id/btnOut"
+                style="@style/ActionTile"
+                android:backgroundTint="@color/t_orange">
+
+                <ImageView
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_out" />
+
+                <TextView
+                    style="@style/ActionLabel"
                     android:text="تسجيل انصراف" />
             </LinearLayout>
         </LinearLayout>
@@ -169,14 +282,14 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <Button
+                <ImageButton
                     android:id="@+id/btnPrev"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:text="›"
-                    android:textColor="@color/primary"
-                    android:textSize="26sp" />
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/btn_secondary"
+                    android:contentDescription="الشهر السابق"
+                    android:src="@drawable/ic_chev_right"
+                    android:tint="@color/primary" />
 
                 <TextView
                     android:id="@+id/monthTitle"
@@ -188,120 +301,127 @@
                     android:textSize="18sp"
                     android:textStyle="bold" />
 
-                <Button
+                <ImageButton
                     android:id="@+id/btnNext"
-                    android:layout_width="48dp"
-                    android:layout_height="48dp"
-                    android:background="?android:attr/selectableItemBackgroundBorderless"
-                    android:text="‹"
-                    android:textColor="@color/primary"
-                    android:textSize="26sp" />
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
+                    android:background="@drawable/btn_secondary"
+                    android:contentDescription="الشهر التالي"
+                    android:src="@drawable/ic_chev_left"
+                    android:tint="@color/primary" />
             </LinearLayout>
 
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
+                android:layout_marginTop="14dp"
                 android:baselineAligned="false"
                 android:orientation="horizontal">
+            <LinearLayout
+                style="@style/MiniTile"
+                android:backgroundTint="@color/t_blue">
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
+                <TextView
+                    android:id="@+id/sumDays"
+                    style="@style/MiniValue" />
 
-                    <TextView
-                        android:id="@+id/sumDays"
-                        style="@style/Value" />
+                <TextView
+                    style="@style/MiniLabel"
+                    android:text="أيام الحضور" />
+            </LinearLayout>
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="match_parent" />
+            <LinearLayout
+                style="@style/MiniTile"
+                android:backgroundTint="@color/t_green">
 
-                    <TextView
-                        style="@style/Label"
-                        android:text="أيام الحضور" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/sumOt"
+                    style="@style/MiniValue" />
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
+                <TextView
+                    style="@style/MiniLabel"
+                    android:text="الأوفر تايم" />
+            </LinearLayout>
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="match_parent" />
+            <LinearLayout
+                style="@style/MiniTile"
+                android:backgroundTint="@color/t_red">
 
-                    <TextView
-                        android:id="@+id/sumOt"
-                        style="@style/Value"
-                        android:textColor="@color/ok" />
+                <TextView
+                    android:id="@+id/sumShort"
+                    style="@style/MiniValue" />
 
-                    <TextView
-                        style="@style/Label"
-                        android:text="الأوفر تايم" />
-                </LinearLayout>
+                <TextView
+                    style="@style/MiniLabel"
+                    android:text="النقص" />
+            </LinearLayout>
+            <Space
+                android:layout_width="6dp"
+                android:layout_height="match_parent" />
+            <LinearLayout
+                style="@style/MiniTile"
+                android:backgroundTint="@color/t_amber">
 
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
+                <TextView
+                    android:id="@+id/sumLate"
+                    style="@style/MiniValue" />
 
-                    <TextView
-                        android:id="@+id/sumShort"
-                        style="@style/Value"
-                        android:textColor="@color/bad" />
-
-                    <TextView
-                        style="@style/Label"
-                        android:text="النقص" />
-                </LinearLayout>
-
-                <LinearLayout
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:gravity="center"
-                    android:orientation="vertical">
-
-                    <TextView
-                        android:id="@+id/sumLate"
-                        style="@style/Value"
-                        android:textColor="@color/warn" />
-
-                    <TextView
-                        style="@style/Label"
-                        android:text="التأخير" />
-                </LinearLayout>
+                <TextView
+                    style="@style/MiniLabel"
+                    android:text="التأخير" />
+            </LinearLayout>
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/sumPay"
+            <LinearLayout
+                android:id="@+id/payRow"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
                 android:background="@drawable/chip"
                 android:backgroundTint="@color/chip_ot"
-                android:gravity="center"
-                android:padding="8dp"
-                android:textColor="@color/ok"
-                android:textSize="15sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="10dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:importantForAccessibility="no"
+                    android:src="@drawable/ic_money"
+                    android:tint="@color/ok" />
+
+                <TextView
+                    android:id="@+id/sumPay"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:textColor="@color/ok"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
 
             <TextView
                 style="@style/Label"
-                android:layout_marginTop="12dp"
+                android:layout_width="match_parent"
+                android:layout_marginTop="14dp"
                 android:text="الأوفر تايم (أخضر) والنقص (أحمر) لكل يوم" />
 
             <com.dawam.tracker.OvertimeChart
                 android:id="@+id/chart"
                 android:layout_width="match_parent"
                 android:layout_height="110dp"
-                android:layout_marginTop="4dp" />
+                android:layout_marginTop="6dp" />
 
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginTop="14dp"
+                android:layout_marginTop="12dp"
                 android:background="@color/divider" />
 
             <LinearLayout
@@ -318,42 +438,99 @@
                 android:padding="20dp"
                 android:text="لا توجد سجلات في هذا الشهر"
                 android:textColor="@color/muted" />
+        </LinearLayout>
 
-            <Button
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:layout_marginBottom="10dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
+            android:text="الأدوات"
+            android:textColor="@color/muted"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+            <LinearLayout
                 android:id="@+id/btnAddDay"
-                style="@style/SecondaryButton"
-                android:layout_width="match_parent"
-                android:layout_marginTop="8dp"
-                android:text="+ إضافة / تعديل يوم يدوياً" />
+                style="@style/ToolTile"
+                android:backgroundTint="@color/t_indigo">
+
+                <ImageView
+                    style="@style/ToolIcon"
+                    android:src="@drawable/ic_edit" />
+
+                <TextView
+                    style="@style/ToolLabel"
+                    android:text="إضافة أو تعديل يوم" />
+            </LinearLayout>
+            <Space
+                android:layout_width="10dp"
+                android:layout_height="match_parent" />
+            <LinearLayout
+                android:id="@+id/btnSettings"
+                style="@style/ToolTile"
+                android:backgroundTint="@color/t_slate">
+
+                <ImageView
+                    style="@style/ToolIcon"
+                    android:src="@drawable/ic_tune" />
+
+                <TextView
+                    style="@style/ToolLabel"
+                    android:text="الإعدادات" />
+            </LinearLayout>
         </LinearLayout>
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp"
+            android:baselineAligned="false"
             android:orientation="horizontal">
-
-            <Button
+            <LinearLayout
                 android:id="@+id/btnShare"
-                style="@style/SecondaryButton"
-                android:layout_width="0dp"
-                android:layout_marginEnd="6dp"
-                android:layout_weight="1"
-                android:text="تقرير Excel" />
+                style="@style/ToolTile"
+                android:backgroundTint="@color/t_teal">
 
-            <Button
+                <ImageView
+                    style="@style/ToolIcon"
+                    android:src="@drawable/ic_table" />
+
+                <TextView
+                    style="@style/ToolLabel"
+                    android:text="تقرير Excel" />
+            </LinearLayout>
+            <Space
+                android:layout_width="10dp"
+                android:layout_height="match_parent" />
+            <LinearLayout
                 android:id="@+id/btnPdf"
-                style="@style/SecondaryButton"
-                android:layout_width="0dp"
-                android:layout_marginStart="6dp"
-                android:layout_weight="1"
-                android:text="تقرير الشهر PDF" />
+                style="@style/ToolTile"
+                android:backgroundTint="@color/t_red">
+
+                <ImageView
+                    style="@style/ToolIcon"
+                    android:src="@drawable/ic_doc" />
+
+                <TextView
+                    style="@style/ToolLabel"
+                    android:text="تقرير الشهر PDF" />
+            </LinearLayout>
         </LinearLayout>
 
         <TextView
             android:id="@+id/reportPath"
             style="@style/Label"
             android:layout_width="match_parent"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:layout_marginBottom="16dp"
             android:gravity="center"
             android:text="يُحفظ التقرير والنسخة الاحتياطية تلقائياً في مجلد Download/Dawam" />
