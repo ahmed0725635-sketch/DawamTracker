@@ -134,15 +134,29 @@ final class Ui {
         e.setInputType(inputType);
         e.setHint(hint);
         e.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        // تأكيد أن الحقل قابل للكتابة مهما كان النمط
+        e.setFocusable(true);
+        e.setFocusableInTouchMode(true);
+        e.setClickable(true);
+        e.setLongClickable(true);
+        e.setEnabled(true);
         LinearLayout.LayoutParams lp = wide();
         lp.topMargin = dp(6);
         p.addView(e, lp);
         return e;
     }
 
+    /**
+     * حقل رقمي يقبل الأرقام الإنجليزية والعربية معاً، لأن لوحة المفاتيح في الجوال العربي
+     * قد ترسل أيّاً منهما (القيمة تُحوَّل عند الحفظ بـ Calc.westernDigits).
+     */
     EditText number(ViewGroup p, String value, boolean decimal) {
-        return edit(p, value, InputType.TYPE_CLASS_NUMBER
-                | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0), "");
+        int type = InputType.TYPE_CLASS_NUMBER | (decimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0);
+        EditText e = edit(p, value, type, "");
+        e.setKeyListener(android.text.method.DigitsKeyListener.getInstance(
+                decimal ? "0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹.,٫" : "0123456789٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹"));
+        e.setRawInputType(type); // إبقاء لوحة الأرقام
+        return e;
     }
 
     Button primary(ViewGroup p, String s, View.OnClickListener l) {

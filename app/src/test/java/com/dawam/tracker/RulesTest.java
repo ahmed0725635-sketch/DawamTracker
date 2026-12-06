@@ -145,6 +145,11 @@ public class RulesTest {
         assertEquals("0:00", Calc.dur(0));
         assertEquals(t(8, 30), Calc.hoursToMinutes("8.5", -1));
         assertEquals(-1, Calc.hoursToMinutes("abc", -1));
+        // أرقام عربية وفاصلة عشرية عربية
+        assertEquals(t(9, 0), Calc.hoursToMinutes("٩", -1));
+        assertEquals(t(8, 30), Calc.hoursToMinutes("٨٫٥", -1));
+        assertEquals(t(8, 30), Calc.hoursToMinutes("8,5", -1));
+        assertEquals("8000.5", Calc.westernDigits(" ٨٠٠٠٫٥ "));
         assertEquals("9", Calc.minutesToHours(540));
         assertEquals("8.5", Calc.minutesToHours(510));
         assertEquals(t(9, 0), Calc.stay(t(22, 0), t(7, 0)));
