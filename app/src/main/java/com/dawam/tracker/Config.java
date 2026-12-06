@@ -22,6 +22,90 @@ public final class Config {
     public int workDaysMask = bit(DayOfWeek.SUNDAY) | bit(DayOfWeek.MONDAY) | bit(DayOfWeek.TUESDAY)
             | bit(DayOfWeek.WEDNESDAY) | bit(DayOfWeek.THURSDAY);
 
+    /** الحضور المتأخر: تسجيل الحضور تلقائياً بعد نافذة الحضور وحتى بداية نافذة الانصراف */
+    public boolean lateCheckIn = true;
+    /** يُحسب تأخيراً كل حضور بعد هذا الوقت */
+    public int lateAfter = 9 * 60;
+
+    /** طريقة التعرف على مكان العمل */
+    public static final int DETECT_WIFI = 0;
+    public static final int DETECT_LOCATION = 1;
+    public static final int DETECT_EITHER = 2;
+    public int detectMode = DETECT_WIFI;
+    /** موقع العمل (Double.NaN = غير محدد) ونصف قطر المنطقة بالمتر */
+    public double workLat = Double.NaN;
+    public double workLon = Double.NaN;
+    public int workRadius = 150;
+
+    /** الراتب الأساسي الشهري لحساب قيمة الأوفر تايم (0 = لا يُحسب) */
+    public double salary = 0;
+    /** أجر الساعة = الراتب ÷ عدد الأيام ÷ ساعات الدوام */
+    public int salaryDivisorDays = 30;
+    /** معامل الأوفر تايم في أيام الدوام وفي أيام العطلة */
+    public double otRate = 1.5;
+    public double holidayRate = 1.5;
+    public String employeeName = "";
+
+    public boolean usesWifi() {
+        return detectMode == DETECT_WIFI || detectMode == DETECT_EITHER;
+    }
+
+    public boolean usesLocation() {
+        return detectMode == DETECT_LOCATION || detectMode == DETECT_EITHER;
+    }
+
+    public boolean hasWorkLocation() {
+        return !Double.isNaN(workLat) && !Double.isNaN(workLon);
+    }
+
+    public boolean hasSsid() {
+        return !ssid.trim().isEmpty();
+    }
+
+    /** هل تكفي الإعدادات للتعرف على مكان العمل؟ */
+    public boolean detectionConfigured() {
+        boolean wifi = usesWifi() && hasSsid();
+        boolean loc = usesLocation() && hasWorkLocation();
+        return wifi || loc;
+    }
+
+    /**
+     * هل الجهاز داخل منطقة العمل؟ مع هامش عند الخروج حتى لا تتذبذب الحالة بسبب دقة الموقع.
+     *
+     * @param distance المسافة عن موقع العمل بالمتر
+     * @param accuracy دقة القراءة بالمتر (0 = غير معروفة)
+     * @param wasInside الحالة السابقة
+     */
+    public boolean geoInside(double distance, float accuracy, boolean wasInside) {
+        if (accuracy > 1000) return wasInside; // قراءة غير دقيقة: لا نغيّر الحالة
+        if (!wasInside) return distance <= workRadius;
+        double exitMargin = Math.max(50, Math.min(accuracy, 300));
+        return distance <= workRadius + exitMargin;
+    }
+
+    /** نافذة الحضور المتأخر: بعد نهاية نافذة الحضور وقبل بداية نافذة الانصراف */
+    public boolean inLateWindow(int minute) {
+        return lateCheckIn && !inCheckInWindow(minute) && inWindow(minute, inEnd, outStart) && minute != outStart;
+    }
+
+    /** أجر الساعة الأساسي */
+    public double hourlyRate() {
+        if (salary <= 0 || salaryDivisorDays <= 0 || workMinutes <= 0) return 0;
+        return salary / salaryDivisorDays / (workMinutes / 60.0);
+    }
+
+    /** قيمة الأوفر تايم ليوم معيّن */
+    public double overtimePay(LocalDate date, int overtimeMinutes) {
+        double rate = isWorkDay(date) ? otRate : holidayRate;
+        return overtimeMinutes / 60.0 * hourlyRate() * rate;
+    }
+
+    /** دقائق التأخير (أيام الدوام فقط) */
+    public int lateMinutes(LocalDate date, int inMinute) {
+        if (inMinute < 0 || !isWorkDay(date)) return 0;
+        return Math.max(0, inMinute - lateAfter);
+    }
+
     public static int bit(DayOfWeek d) {
         return 1 << d.getValue();
     }

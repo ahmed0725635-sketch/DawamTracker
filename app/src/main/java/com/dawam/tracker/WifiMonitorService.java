@@ -6,6 +6,9 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
@@ -13,6 +16,7 @@ import android.net.NetworkRequest;
 import android.net.TransportInfo;
 import android.net.wifi.WifiInfo;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
@@ -20,14 +24,28 @@ import android.os.Looper;
 import java.util.HashSet;
 import java.util.Set;
 
-/** خدمة تعمل في الخلفية وتراقب الاتصال بشبكة وايفاي العمل */
+/**
+ * خدمة تعمل في الخلفية وتراقب الوجود في العمل:
+ * الاتصال بشبكة وايفاي العمل و/أو الوجود داخل منطقة موقع العمل.
+ */
 public class WifiMonitorService extends Service {
+    /** تحديث الموقع كل دقيقتين أو عند التحرك 25 متراً */
+    private static final long LOCATION_INTERVAL_MS = 120_000;
+    private static final float LOCATION_MIN_DISTANCE_M = 25;
+
     private static volatile boolean running;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Set<Network> workNets = new HashSet<>();
     private ConnectivityManager cm;
     private ConnectivityManager.NetworkCallback callback;
+    private LocationManager lm;
+    private LocationListener locationListener;
+    private Config cfg;
+    private boolean geoInside;
+    private boolean atWork;
+    /** إذا قُتلت الخدمة أثناء الوجود في العمل ثم غادر المستخدم، نكتشف ذلك بعد إعادة التشغيل */
+    private final Runnable missedCheck = this::checkMissedDeparture;
 
     public static boolean isRunning() {
         return running;
@@ -36,12 +54,12 @@ public class WifiMonitorService extends Service {
     /**
      * يشغّل الخدمة أو يوقفها حسب الإعدادات.
      *
-     * @param refresh true لإعادة قراءة الشبكات بعد تغيير الإعدادات
+     * @param refresh true لإعادة قراءة الشبكات والموقع بعد تغيير الإعدادات
      */
     public static void sync(Context c, boolean refresh) {
         Config cfg = SettingsStore.load(c);
         Intent i = new Intent(c, WifiMonitorService.class);
-        boolean wanted = cfg.autoEnabled && !cfg.ssid.trim().isEmpty() && WifiUtil.hasFineLocation(c);
+        boolean wanted = cfg.autoEnabled && cfg.detectionConfigured() && WifiUtil.hasFineLocation(c);
         if (!wanted) {
             c.stopService(i);
             return;
@@ -60,18 +78,21 @@ public class WifiMonitorService extends Service {
         running = true;
         goForeground();
         cm = getSystemService(ConnectivityManager.class);
-        // التسجيل لمراقبة الشبكة يتم في onStartCommand
-        // إذا قُتلت الخدمة أثناء الاتصال ثم انقطعت الشبكة، نكتشف ذلك هنا
-        handler.postDelayed(this::checkMissedDisconnect, 15_000);
+        lm = getSystemService(LocationManager.class);
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         goForeground();
-        // إعادة التسجيل لقراءة الشبكات من جديد (مثلاً بعد تغيير اسم الشبكة)
+        // إعادة التسجيل لقراءة الشبكات والموقع من جديد (مثلاً بعد تغيير الإعدادات)
         unregister();
+        cfg = SettingsStore.load(this);
         workNets.clear();
+        geoInside = false;
+        atWork = false;
         register();
+        handler.removeCallbacks(missedCheck);
+        handler.postDelayed(missedCheck, 20_000);
         return START_STICKY;
     }
 
@@ -97,46 +118,73 @@ public class WifiMonitorService extends Service {
         }
     }
 
+    /* ------------------------- التسجيل ------------------------- */
+
     private void register() {
-        if (cm == null || callback != null) return;
-        NetworkRequest req = new NetworkRequest.Builder()
-                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-                .build();
-        callback = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                ? new Callback(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO)
-                : new Callback();
-        try {
-            cm.registerNetworkCallback(req, callback, handler);
-        } catch (RuntimeException e) {
-            callback = null;
+        if (cfg.usesWifi() && cfg.hasSsid() && cm != null) {
+            NetworkRequest req = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build();
+            callback = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    ? new Callback(ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO)
+                    : new Callback();
+            try {
+                cm.registerNetworkCallback(req, callback, handler);
+            } catch (RuntimeException e) {
+                callback = null;
+            }
+        }
+        if (cfg.usesLocation() && cfg.hasWorkLocation() && lm != null) {
+            // البداية من آخر موقع معروف إن كان حديثاً
+            Location last = Presence.lastKnown(this);
+            if (last != null && System.currentTimeMillis() - last.getTime() < 10 * 60_000L) {
+                geoInside = Presence.insideWork(cfg, last, false);
+            }
+            locationListener = new GeoListener();
+            try {
+                lm.requestLocationUpdates(Presence.trackingProvider(lm), LOCATION_INTERVAL_MS,
+                        LOCATION_MIN_DISTANCE_M, locationListener, Looper.getMainLooper());
+            } catch (SecurityException | IllegalArgumentException e) {
+                locationListener = null;
+            }
+            evaluate();
         }
     }
 
     private void unregister() {
-        if (cm == null || callback == null) return;
-        try {
-            cm.unregisterNetworkCallback(callback);
-        } catch (RuntimeException ignored) {
+        if (cm != null && callback != null) {
+            try {
+                cm.unregisterNetworkCallback(callback);
+            } catch (RuntimeException ignored) {
+            }
         }
         callback = null;
+        if (lm != null && locationListener != null) {
+            try {
+                lm.removeUpdates(locationListener);
+            } catch (RuntimeException ignored) {
+            }
+        }
+        locationListener = null;
     }
 
-    private void update(Network n, boolean isWork) {
-        boolean was = !workNets.isEmpty();
-        if (isWork) workNets.add(n);
-        else workNets.remove(n);
-        boolean now = !workNets.isEmpty();
-        if (was == now) return;
+    /* ------------------------- تقييم الحالة ------------------------- */
+
+    private void evaluate() {
+        boolean wifi = cfg.usesWifi() && !workNets.isEmpty();
+        boolean geo = cfg.usesLocation() && geoInside;
+        boolean now = wifi || geo;
+        if (now == atWork) return;
+        atWork = now;
         long t = System.currentTimeMillis();
         if (now) AttendanceEngine.onWorkConnected(this, t);
         else AttendanceEngine.onWorkDisconnected(this, t);
     }
 
-    private void checkMissedDisconnect() {
-        // لا نعتمد على النتيجة السلبية إلا إذا كان بالإمكان قراءة اسم الشبكة في الخلفية
-        if (!workNets.isEmpty() || !new State(this).onWork()) return;
-        if (!WifiUtil.hasBackgroundLocation(this) || !WifiUtil.isLocationEnabled(this)) return;
-        if (!WifiUtil.isOnWorkWifi(this, SettingsStore.load(this))) {
+    private void checkMissedDeparture() {
+        // لا نعتمد على النتيجة السلبية إلا إذا كان بالإمكان قراءة الشبكة/الموقع في الخلفية
+        if (atWork || !new State(this).onWork() || !Presence.canTrustNegative(this)) return;
+        if (!Presence.atWorkNow(this, cfg != null ? cfg : SettingsStore.load(this))) {
             AttendanceEngine.onWorkDisconnected(this, System.currentTimeMillis());
         }
     }
@@ -166,13 +214,38 @@ public class WifiMonitorService extends Service {
             String ssid = ssidOf(caps);
             // اسم غير معروف (الموقع مغلق مثلاً): لا نغيّر الحالة
             if (ssid.isEmpty()) return;
-            update(network, SettingsStore.load(WifiMonitorService.this).matchesSsid(ssid));
+            if (cfg.matchesSsid(ssid)) workNets.add(network);
+            else workNets.remove(network);
+            evaluate();
         }
 
         @Override
         public void onLost(Network network) {
             if (this != callback) return;
-            update(network, false);
+            workNets.remove(network);
+            evaluate();
+        }
+    }
+
+    private final class GeoListener implements LocationListener {
+        @Override
+        public void onLocationChanged(Location location) {
+            if (this != locationListener) return;
+            geoInside = Presence.insideWork(cfg, location, geoInside);
+            evaluate();
+        }
+
+        @Override
+        public void onProviderEnabled(String provider) {
+        }
+
+        @Override
+        public void onProviderDisabled(String provider) {
+        }
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public void onStatusChanged(String provider, int status, Bundle extras) {
         }
     }
 }

@@ -49,6 +49,20 @@ public final class Record {
         return Math.max(0, c.requiredMinutes(date) - s);
     }
 
+    public int late(Config c) {
+        return c.lateMinutes(date, in);
+    }
+
+    public double overtimePay(Config c) {
+        return c.overtimePay(date, overtime(c));
+    }
+
+    /** إزالة ملاحظة آلية */
+    public void removeNote(String text) {
+        if (note == null || note.isEmpty()) return;
+        note = note.replace(" - " + text, "").replace(text + " - ", "").replace(text, "").trim();
+    }
+
     public void appendNote(String text) {
         if (note == null || note.isEmpty()) note = text;
         else if (!note.contains(text)) note = note + " - " + text;

@@ -16,6 +16,10 @@ public final class Alarms {
     static final String A_RESET = "com.dawam.tracker.RESET";
     static final String A_GRACE = "com.dawam.tracker.GRACE";
     static final String A_MANUAL_IN = "com.dawam.tracker.MANUAL_IN";
+    static final String A_MANUAL_OUT = "com.dawam.tracker.MANUAL_OUT";
+    static final String A_LEFT_NOW = "com.dawam.tracker.LEFT_NOW";
+    static final String A_STILL_HERE = "com.dawam.tracker.STILL_HERE";
+    static final String A_SET_OUT = "com.dawam.tracker.SET_OUT";
 
     private Alarms() {
     }

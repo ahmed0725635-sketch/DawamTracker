@@ -8,12 +8,45 @@ public final class Rules {
     private Rules() {
     }
 
-    /** حضور تلقائي: يوم دوام، داخل نافذة الحضور، ولم يُسجَّل حضور اليوم بعد */
+    /**
+     * حضور تلقائي: يوم دوام، ولم يُسجَّل حضور اليوم بعد، وداخل نافذة الحضور
+     * (أو بعدها وقبل نافذة الانصراف إذا كان الحضور المتأخر مفعّلاً).
+     */
     public static boolean shouldAutoCheckIn(Config cfg, LocalDate date, int minute, Record today) {
         return cfg.autoEnabled
                 && cfg.isWorkDay(date)
-                && cfg.inCheckInWindow(minute)
+                && (cfg.inCheckInWindow(minute) || cfg.inLateWindow(minute))
                 && (today == null || !today.hasIn());
+    }
+
+    /** يقرأ وقتاً يكتبه المستخدم مثل 16:30 أو 4:30 أو 1630. يعيد Calc.NONE إذا كان غير صالح */
+    public static int parseTime(String text) {
+        if (text == null) return Calc.NONE;
+        String t = text.trim()
+                .replace('٠', '0').replace('١', '1').replace('٢', '2').replace('٣', '3').replace('٤', '4')
+                .replace('٥', '5').replace('٦', '6').replace('٧', '7').replace('٨', '8').replace('٩', '9')
+                .replace('.', ':').replace('٫', ':').replace(" ", "");
+        int h, m;
+        try {
+            if (t.contains(":")) {
+                String[] p = t.split(":");
+                if (p.length != 2) return Calc.NONE;
+                h = Integer.parseInt(p[0]);
+                m = Integer.parseInt(p[1]);
+            } else if (t.length() == 3 || t.length() == 4) {
+                h = Integer.parseInt(t.substring(0, t.length() - 2));
+                m = Integer.parseInt(t.substring(t.length() - 2));
+            } else if (t.length() >= 1 && t.length() <= 2) {
+                h = Integer.parseInt(t);
+                m = 0;
+            } else {
+                return Calc.NONE;
+            }
+        } catch (NumberFormatException e) {
+            return Calc.NONE;
+        }
+        if (h < 0 || h > 23 || m < 0 || m > 59) return Calc.NONE;
+        return h * 60 + m;
     }
 
     /** بدء مهلة الانصراف: قطع الشبكة داخل نافذة الانصراف والسجل مفتوح ولا توجد مهلة جارية */

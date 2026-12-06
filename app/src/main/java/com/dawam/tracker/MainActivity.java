@@ -31,6 +31,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class MainActivity extends Activity {
+    static final String EXTRA_EDIT_DATE = "edit_date";
     private static final int REQ_BASIC = 1;
     private static final int REQ_BACKGROUND = 2;
     private static final int REQ_NOTIFY = 3;
@@ -50,7 +51,8 @@ public class MainActivity extends Activity {
 
     private LinearLayout setupCard, recordList;
     private TextView setupText, todayDate, status, todayIn, todayOut, todayStay, todayStayLabel,
-            todayOt, wifiStatus, monthTitle, sumDays, sumOt, sumShort, emptyText;
+            todayOt, todayLate, wifiStatus, monthTitle, sumDays, sumOt, sumShort, sumLate, sumPay, emptyText;
+    private OvertimeChart chart;
     private Button btnOut, btnNext;
 
     @Override
@@ -67,6 +69,10 @@ public class MainActivity extends Activity {
         todayStay = findViewById(R.id.todayStay);
         todayStayLabel = findViewById(R.id.todayStayLabel);
         todayOt = findViewById(R.id.todayOt);
+        todayLate = findViewById(R.id.todayLate);
+        sumLate = findViewById(R.id.sumLate);
+        sumPay = findViewById(R.id.sumPay);
+        chart = findViewById(R.id.chart);
         wifiStatus = findViewById(R.id.wifiStatus);
         monthTitle = findViewById(R.id.monthTitle);
         sumDays = findViewById(R.id.sumDays);
@@ -89,10 +95,35 @@ public class MainActivity extends Activity {
         });
         findViewById(R.id.btnAddDay).setOnClickListener(v -> pickDay());
         findViewById(R.id.btnShare).setOnClickListener(v -> ReportWriter.share(this));
+        findViewById(R.id.btnPdf).setOnClickListener(v -> ReportWriter.sharePdf(this, month));
         findViewById(R.id.btnSetup).setOnClickListener(v -> nextSetupStep());
 
         Notifier.ensureChannels(this);
         Alarms.scheduleAll(this);
+
+        if (!new State(this).setupDone()) {
+            startActivity(new Intent(this, SetupActivity.class));
+        }
+        handleEditIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        handleEditIntent(intent);
+    }
+
+    /** فتح نافذة تعديل يوم معيّن (من الإشعارات) */
+    private void handleEditIntent(Intent intent) {
+        String date = intent == null ? null : intent.getStringExtra(EXTRA_EDIT_DATE);
+        if (date == null) return;
+        intent.removeExtra(EXTRA_EDIT_DATE);
+        try {
+            LocalDate d = LocalDate.parse(date);
+            month = YearMonth.from(d);
+            handler.post(() -> openEditor(d));
+        } catch (RuntimeException ignored) {
+        }
     }
 
     @Override
@@ -125,6 +156,10 @@ public class MainActivity extends Activity {
         }
         if (item.getItemId() == R.id.menu_share) {
             ReportWriter.share(this);
+            return true;
+        }
+        if (item.getItemId() == R.id.menu_backup) {
+            BackupActions.backupNow(this);
             return true;
         }
         return super.onOptionsItemSelected(item);
@@ -197,21 +232,14 @@ public class MainActivity extends Activity {
             todayStay.setText("--");
             todayOt.setText("");
         }
+        int late = r != null ? r.late(cfg) : 0;
+        todayLate.setVisibility(late > 0 ? View.VISIBLE : View.GONE);
+        todayLate.setText("متأخر " + Calc.dur(late) + " (بعد " + Calc.time(cfg.lateAfter) + ")");
         btnOut.setEnabled(r != null && r.hasIn());
-        wifiStatus.setText(wifiText(cfg));
+        wifiStatus.setText(Presence.describe(this, cfg));
 
         renderMonth(cfg);
         renderSetup(cfg);
-    }
-
-    private String wifiText(Config cfg) {
-        if (!cfg.autoEnabled) return "التسجيل التلقائي متوقف (من الإعدادات)";
-        if (cfg.ssid.trim().isEmpty()) return "لم تُحدَّد شبكة العمل بعد";
-        if (!WifiUtil.isWifiConnected(this)) return "غير متصل بالوايفاي";
-        String ssid = WifiUtil.currentSsid(this);
-        if (ssid.isEmpty()) return "متصل بالوايفاي (تعذّرت قراءة اسم الشبكة: فعّل الموقع)";
-        if (cfg.matchesSsid(ssid)) return "✓ متصل بشبكة العمل (" + ssid + ")";
-        return "متصل بشبكة أخرى (" + ssid + ")";
     }
 
     private void renderMonth(Config cfg) {
@@ -224,6 +252,10 @@ public class MainActivity extends Activity {
         sumDays.setText(String.valueOf(s.days));
         sumOt.setText(Calc.dur(s.overtime));
         sumShort.setText(Calc.dur(s.shortage));
+        sumLate.setText(Calc.dur(s.late));
+        sumPay.setVisibility(cfg.hourlyRate() > 0 ? View.VISIBLE : View.GONE);
+        sumPay.setText("قيمة الأوفر تايم: " + ReportBuilder.money(s.overtimePay) + " ريال");
+        chart.setData(month, records, cfg);
 
         recordList.removeAllViews();
         emptyText.setVisibility(records.isEmpty() ? View.VISIBLE : View.GONE);
@@ -239,6 +271,7 @@ public class MainActivity extends Activity {
 
             List<String> notes = new ArrayList<>();
             if (!cfg.isWorkDay(r.date)) notes.add("يوم عطلة");
+            if (r.late(cfg) > 0) notes.add("متأخر " + Calc.dur(r.late(cfg)));
             if (Record.MANUAL.equals(r.inSrc) || Record.MANUAL.equals(r.outSrc)) notes.add("يدوي");
             if (r.note != null && !r.note.isEmpty()) notes.add(r.note);
             TextView note = row.findViewById(R.id.rNote);
@@ -304,8 +337,10 @@ public class MainActivity extends Activity {
             tmp.in = in[0];
             tmp.out = out[0];
             if (tmp.stay() >= 0) {
+                String pay = cfg.hourlyRate() > 0
+                        ? " • " + ReportBuilder.money(tmp.overtimePay(cfg)) + " ريال" : "";
                 summary.setText("مدة البقاء " + Calc.dur(tmp.stay()) + " • أوفر تايم "
-                        + Calc.dur(tmp.overtime(cfg)) + " • نقص " + Calc.dur(tmp.shortage(cfg)));
+                        + Calc.dur(tmp.overtime(cfg)) + pay + " • نقص " + Calc.dur(tmp.shortage(cfg)));
             } else {
                 summary.setText(cfg.isWorkDay(date) ? "" : "يوم عطلة: كل مدة العمل أوفر تايم");
             }
@@ -356,6 +391,7 @@ public class MainActivity extends Activity {
             r.in = in[0];
             r.out = out[0];
             r.note = note.getText().toString().trim();
+            if (r.hasOut()) r.removeNote(AttendanceEngine.NOTE_FORGOT);
             if (!r.hasIn() && !r.hasOut() && r.note.isEmpty()) db.delete(date);
             else db.save(r);
             AttendanceEngine.recordEdited(this, date);
@@ -398,7 +434,7 @@ public class MainActivity extends Activity {
         List<String> missing = new ArrayList<>();
         if (!WifiUtil.hasFineLocation(this)) missing.add("• صلاحية الموقع (لازمة لقراءة اسم شبكة الوايفاي)");
         if (!notificationsOk()) missing.add("• صلاحية الإشعارات");
-        if (cfg.ssid.trim().isEmpty()) missing.add("• تحديد اسم شبكة العمل");
+        if (!cfg.detectionConfigured()) missing.add("• تحديد شبكة العمل أو موقع العمل");
         if (!WifiUtil.hasBackgroundLocation(this)) missing.add("• السماح بالموقع «طوال الوقت» ليعمل التسجيل والتطبيق مغلق");
         if (!WifiUtil.isLocationEnabled(this)) missing.add("• تشغيل خدمة الموقع (GPS) في الجوال");
         if (!batteryOk()) missing.add("• استثناء التطبيق من توفير البطارية حتى لا يوقفه النظام");
@@ -421,7 +457,7 @@ public class MainActivity extends Activity {
             requestPermissions(perms.toArray(new String[0]), REQ_BASIC);
         } else if (!notificationsOk()) {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFY);
-        } else if (cfg.ssid.trim().isEmpty()) {
+        } else if (!cfg.detectionConfigured()) {
             startActivity(new Intent(this, SettingsActivity.class));
         } else if (!WifiUtil.hasBackgroundLocation(this)) {
             new AlertDialog.Builder(this)

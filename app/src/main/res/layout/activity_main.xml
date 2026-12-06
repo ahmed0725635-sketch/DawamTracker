@@ -123,6 +123,15 @@
                 android:textStyle="bold" />
 
             <TextView
+                android:id="@+id/todayLate"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:textColor="@color/warn"
+                android:textSize="14sp"
+                android:visibility="gone" />
+
+            <TextView
                 android:id="@+id/wifiStatus"
                 style="@style/Label"
                 android:layout_marginTop="10dp" />
@@ -245,7 +254,49 @@
                         style="@style/Label"
                         android:text="النقص" />
                 </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/sumLate"
+                        style="@style/Value"
+                        android:textColor="@color/warn" />
+
+                    <TextView
+                        style="@style/Label"
+                        android:text="التأخير" />
+                </LinearLayout>
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/sumPay"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:background="@drawable/chip"
+                android:backgroundTint="@color/chip_ot"
+                android:gravity="center"
+                android:padding="8dp"
+                android:textColor="@color/ok"
+                android:textSize="15sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
+            <TextView
+                style="@style/Label"
+                android:layout_marginTop="12dp"
+                android:text="الأوفر تايم (أخضر) والنقص (أحمر) لكل يوم" />
+
+            <com.dawam.tracker.OvertimeChart
+                android:id="@+id/chart"
+                android:layout_width="match_parent"
+                android:layout_height="110dp"
+                android:layout_marginTop="4dp" />
 
             <View
                 android:layout_width="match_parent"
@@ -276,11 +327,27 @@
                 android:text="+ إضافة / تعديل يوم يدوياً" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/btnShare"
-            style="@style/SecondaryButton"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:text="مشاركة تقرير Excel" />
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnShare"
+                style="@style/SecondaryButton"
+                android:layout_width="0dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="تقرير Excel" />
+
+            <Button
+                android:id="@+id/btnPdf"
+                style="@style/SecondaryButton"
+                android:layout_width="0dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="تقرير الشهر PDF" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/reportPath"
@@ -289,6 +356,6 @@
             android:layout_marginTop="6dp"
             android:layout_marginBottom="16dp"
             android:gravity="center"
-            android:text="يُحفظ التقرير تلقائياً في: Download/Dawam/DawamReport.csv" />
+            android:text="يُحفظ التقرير والنسخة الاحتياطية تلقائياً في مجلد Download/Dawam" />
     </LinearLayout>
 </ScrollView>

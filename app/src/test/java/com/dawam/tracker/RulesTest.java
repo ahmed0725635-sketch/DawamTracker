@@ -7,7 +7,6 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.Arrays;
 
 public class RulesTest {
@@ -77,7 +76,9 @@ public class RulesTest {
         assertTrue(Rules.shouldAutoCheckIn(c, SUNDAY, t(5, 30), null));
         assertTrue(Rules.shouldAutoCheckIn(c, SUNDAY, t(9, 0), null));
         assertFalse(Rules.shouldAutoCheckIn(c, SUNDAY, t(5, 29), null));
+        c.lateCheckIn = false;
         assertFalse(Rules.shouldAutoCheckIn(c, SUNDAY, t(9, 1), null));
+        c.lateCheckIn = true;
         assertFalse(Rules.shouldAutoCheckIn(c, FRIDAY, t(7, 0), null));
         assertFalse("already checked in",
                 Rules.shouldAutoCheckIn(c, SUNDAY, t(7, 0), rec(SUNDAY, t(6, 50), Calc.NONE)));
@@ -150,28 +151,6 @@ public class RulesTest {
     }
 
     @Test
-    public void reportHasMonthlyTotalOnlyForFinishedMonths() {
-        Config c = new Config();
-        Record nov1 = rec(LocalDate.of(2026, 11, 1), t(7, 0), t(17, 0));  // الأحد: +1:00
-        Record nov2 = rec(LocalDate.of(2026, 11, 2), t(7, 0), t(15, 30)); // الاثنين: نقص 0:30
-        nov2.note = "موعد, طبيب";
-        nov2.outSrc = Record.MANUAL;
-        Record dec6 = rec(SUNDAY, t(6, 0), t(17, 0));                     // +2:00
-
-        String csv = ReportBuilder.build(Arrays.asList(nov1, nov2, dec6), c, YearMonth.of(2026, 12));
-        assertTrue(csv.startsWith(ReportBuilder.BOM + ReportBuilder.HEADER));
-        assertTrue(csv.contains("2026-11-01,الأحد,07:00,17:00,10:00,1:00,0:00,"));
-        assertTrue(csv.contains("\"انصراف يدوي - موعد, طبيب\""));
-        assertTrue(csv.contains("مجموع نوفمبر 2026,أيام الحضور: 2,,,18:30,1:00,0:30,"));
-        assertTrue(csv.contains("2026-12-06,الأحد,06:00,17:00,11:00,2:00,0:00,"));
-        assertFalse("current month total is written when the next month starts",
-                csv.contains("مجموع ديسمبر"));
-
-        String next = ReportBuilder.build(Arrays.asList(nov1, nov2, dec6), c, YearMonth.of(2027, 1));
-        assertTrue(next.contains("مجموع ديسمبر 2026,أيام الحضور: 1,,,11:00,2:00,0:00,"));
-    }
-
-    @Test
     public void summaryCountsOpenDaysButNotTheirHours() {
         Config c = new Config();
         ReportBuilder.Summary s = ReportBuilder.summarize(Arrays.asList(
@@ -180,5 +159,153 @@ public class RulesTest {
         assertEquals(2, s.days);
         assertEquals(t(10, 0), s.stay);
         assertEquals(t(1, 0), s.overtime);
+    }
+
+    @Test
+    public void lateCheckInUntilCheckOutWindow() {
+        Config c = new Config();
+        assertTrue(c.lateCheckIn);
+        assertTrue(Rules.shouldAutoCheckIn(c, SUNDAY, t(9, 1), null));
+        assertTrue(Rules.shouldAutoCheckIn(c, SUNDAY, t(15, 19), null));
+        assertFalse(Rules.shouldAutoCheckIn(c, SUNDAY, t(15, 20), null));
+        assertFalse(Rules.shouldAutoCheckIn(c, SUNDAY, t(20, 0), null));
+        assertFalse(Rules.shouldAutoCheckIn(c, SUNDAY, t(4, 0), null));
+    }
+
+    @Test
+    public void lateMinutes() {
+        Config c = new Config();
+        assertEquals(0, rec(SUNDAY, t(8, 59), Calc.NONE).late(c));
+        assertEquals(25, rec(SUNDAY, t(9, 25), Calc.NONE).late(c));
+        assertEquals("no lateness on days off", 0, rec(FRIDAY, t(11, 0), Calc.NONE).late(c));
+    }
+
+    @Test
+    public void overtimePay() {
+        Config c = new Config();
+        assertEquals(0, c.hourlyRate(), 0.0001);
+        c.salary = 5400;           // 5400 / 30 / 9 = 20 للساعة
+        assertEquals(20, c.hourlyRate(), 0.0001);
+        Record weekday = rec(SUNDAY, t(7, 0), t(18, 0));      // أوفر تايم ساعتان
+        assertEquals(2 * 20 * 1.5, weekday.overtimePay(c), 0.0001);
+        c.holidayRate = 2;
+        Record friday = rec(FRIDAY, t(8, 0), t(11, 30));      // 3.5 ساعات في العطلة
+        assertEquals(3.5 * 20 * 2, friday.overtimePay(c), 0.0001);
+
+        ReportBuilder.Summary s = ReportBuilder.summarize(Arrays.asList(weekday, friday,
+                rec(SUNDAY.plusDays(1), t(9, 30), t(18, 30))), c);
+        assertEquals(60 + 140, s.overtimePay, 0.0001);
+        assertEquals(1, s.lateDays);
+        assertEquals(30, s.late);
+    }
+
+    @Test
+    public void parseTypedTimes() {
+        assertEquals(t(16, 30), Rules.parseTime("16:30"));
+        assertEquals(t(4, 30), Rules.parseTime(" 4:30 "));
+        assertEquals(t(16, 30), Rules.parseTime("1630"));
+        assertEquals(t(9, 5), Rules.parseTime("905"));
+        assertEquals(t(17, 0), Rules.parseTime("17"));
+        assertEquals(t(16, 30), Rules.parseTime("١٦:٣٠"));
+        assertEquals(t(16, 30), Rules.parseTime("16.30"));
+        assertEquals(Calc.NONE, Rules.parseTime("25:00"));
+        assertEquals(Calc.NONE, Rules.parseTime("abc"));
+        assertEquals(Calc.NONE, Rules.parseTime(""));
+    }
+
+    @Test
+    public void removeNote() {
+        Record r = new Record(SUNDAY);
+        r.appendNote("أ");
+        r.appendNote("لم يُسجَّل الانصراف");
+        r.removeNote("لم يُسجَّل الانصراف");
+        assertEquals("أ", r.note);
+    }
+
+    @Test
+    public void xlsxIsValidWorkbook() throws Exception {
+        Config c = new Config();
+        c.salary = 5400;
+        c.employeeName = "أحمد & <فريق>";
+        Record nov = rec(LocalDate.of(2026, 11, 1), t(7, 0), t(17, 0));
+        nov.note = "موعد, \"طبيب\"";
+        Record dec = rec(SUNDAY, t(6, 0), t(17, 0));
+        Record open = rec(SUNDAY.plusDays(1), t(9, 15), Calc.NONE);
+        byte[] xlsx = XlsxBuilder.build(Arrays.asList(nov, dec, open), c, java.time.YearMonth.of(2026, 12));
+
+        java.util.Map<String, String> files = new java.util.HashMap<>();
+        try (java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(xlsx))) {
+            java.util.zip.ZipEntry e;
+            while ((e = zin.getNextEntry()) != null) {
+                files.put(e.getName(), new String(zin.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
+        assertTrue(files.containsKey("[Content_Types].xml"));
+        assertTrue(files.containsKey("xl/workbook.xml"));
+        assertTrue(files.containsKey("xl/worksheets/sheet3.xml")); // الملخص + شهران
+        javax.xml.parsers.DocumentBuilder db = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder();
+        for (java.util.Map.Entry<String, String> f : files.entrySet()) {
+            db.parse(new org.xml.sax.InputSource(new java.io.StringReader(f.getValue())));  // XML صالح
+        }
+        String wb = files.get("xl/workbook.xml");
+        assertTrue(wb.contains("name=\"الملخص\""));
+        assertTrue(wb.contains("name=\"ديسمبر 2026\""));
+        String summary = files.get("xl/worksheets/sheet1.xml");
+        assertTrue(summary.contains("أحمد &amp; &lt;فريق&gt;"));
+        assertTrue(summary.contains("rightToLeft=\"1\""));
+        String decSheet = files.get("xl/worksheets/sheet2.xml");
+        assertTrue(decSheet.contains("المجموع حتى الآن"));
+        assertTrue(files.get("xl/worksheets/sheet3.xml").contains("مجموع الشهر"));
+        assertEquals("A", XlsxBuilder.colName(0));
+        assertEquals("AA", XlsxBuilder.colName(26));
+    }
+
+    @Test
+    public void backupRoundTrip() {
+        Config c = new Config();
+        c.ssid = "Office";
+        c.salary = 7250.5;
+        c.detectMode = Config.DETECT_EITHER;
+        c.workLat = 24.7136;
+        c.workLon = 46.6753;
+        c.lateCheckIn = false;
+        Record r = rec(SUNDAY, t(7, 0), t(16, 30));
+        r.inSrc = Record.AUTO;
+        r.note = "ملاحظة";
+        String json = Backup.toJson(c, Arrays.asList(r, rec(FRIDAY, t(9, 0), Calc.NONE)));
+
+        Backup.Data d = Backup.fromJson(json);
+        assertEquals("Office", d.config.ssid);
+        assertEquals(7250.5, d.config.salary, 0.0001);
+        assertEquals(Config.DETECT_EITHER, d.config.detectMode);
+        assertEquals(24.7136, d.config.workLat, 1e-9);
+        assertFalse(d.config.lateCheckIn);
+        assertEquals(2, d.records.size());
+        assertEquals(SUNDAY, d.records.get(0).date);
+        assertEquals(t(16, 30), d.records.get(0).out);
+        assertEquals("ملاحظة", d.records.get(0).note);
+        assertEquals(Calc.NONE, d.records.get(1).out);
+
+        Config noLoc = Backup.fromJson(Backup.toJson(new Config(), Arrays.asList())).config;
+        assertFalse(noLoc.hasWorkLocation());
+        try {
+            Backup.fromJson("{\"foo\":1}");
+            org.junit.Assert.fail();
+        } catch (IllegalArgumentException expected) {
+            // ليس ملف نسخة احتياطية
+        }
+    }
+
+    @Test
+    public void detectionConfigured() {
+        Config c = new Config();
+        assertFalse(c.detectionConfigured());
+        c.ssid = "Office";
+        assertTrue(c.detectionConfigured());
+        c.detectMode = Config.DETECT_LOCATION;
+        assertFalse(c.detectionConfigured());
+        c.workLat = 21.5;
+        c.workLon = 39.2;
+        assertTrue(c.detectionConfigured());
     }
 }

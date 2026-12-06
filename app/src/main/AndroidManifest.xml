@@ -33,6 +33,11 @@
         </activity>
 
         <activity
+            android:name=".SetupActivity"
+            android:exported="false"
+            android:label="إعداد سجل الدوام" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="الإعدادات"
@@ -44,12 +49,24 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Detects the work Wi-Fi network to record attendance automatically" />
+                android:value="Detects arrival at and departure from the workplace (Wi-Fi or location) to record attendance automatically" />
         </service>
 
         <receiver
             android:name=".AlarmReceiver"
             android:exported="false" />
+
+        <receiver
+            android:name=".DawamWidget"
+            android:exported="true"
+            android:label="سجل الدوام">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
 
         <receiver
             android:name=".BootReceiver"

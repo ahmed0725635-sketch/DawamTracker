@@ -25,6 +25,17 @@ public final class SettingsStore {
         cfg.reminderAt = p.getInt("reminderAt", d.reminderAt);
         cfg.resetAt = p.getInt("resetAt", d.resetAt);
         cfg.workDaysMask = p.getInt("workDaysMask", d.workDaysMask);
+        cfg.lateCheckIn = p.getBoolean("lateCheckIn", d.lateCheckIn);
+        cfg.lateAfter = p.getInt("lateAfter", d.lateAfter);
+        cfg.detectMode = p.getInt("detectMode", d.detectMode);
+        cfg.workLat = p.contains("workLat") ? Double.longBitsToDouble(p.getLong("workLat", 0)) : Double.NaN;
+        cfg.workLon = p.contains("workLon") ? Double.longBitsToDouble(p.getLong("workLon", 0)) : Double.NaN;
+        cfg.workRadius = p.getInt("workRadius", d.workRadius);
+        cfg.salary = getDouble(p, "salary", d.salary);
+        cfg.salaryDivisorDays = p.getInt("salaryDivisorDays", d.salaryDivisorDays);
+        cfg.otRate = getDouble(p, "otRate", d.otRate);
+        cfg.holidayRate = getDouble(p, "holidayRate", d.holidayRate);
+        cfg.employeeName = p.getString("employeeName", d.employeeName);
         return cfg;
     }
 
@@ -41,6 +52,31 @@ public final class SettingsStore {
                 .putInt("reminderAt", cfg.reminderAt)
                 .putInt("resetAt", cfg.resetAt)
                 .putInt("workDaysMask", cfg.workDaysMask)
+                .putBoolean("lateCheckIn", cfg.lateCheckIn)
+                .putInt("lateAfter", cfg.lateAfter)
+                .putInt("detectMode", cfg.detectMode)
+                .putInt("workRadius", cfg.workRadius)
+                .putLong("salary", Double.doubleToRawLongBits(cfg.salary))
+                .putInt("salaryDivisorDays", cfg.salaryDivisorDays)
+                .putLong("otRate", Double.doubleToRawLongBits(cfg.otRate))
+                .putLong("holidayRate", Double.doubleToRawLongBits(cfg.holidayRate))
+                .putString("employeeName", cfg.employeeName)
                 .apply();
+        SharedPreferences.Editor e = c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();
+        if (cfg.hasWorkLocation()) {
+            e.putLong("workLat", Double.doubleToRawLongBits(cfg.workLat))
+                    .putLong("workLon", Double.doubleToRawLongBits(cfg.workLon));
+        } else {
+            e.remove("workLat").remove("workLon");
+        }
+        e.apply();
+    }
+
+    private static double getDouble(SharedPreferences p, String key, double def) {
+        try {
+            return p.contains(key) ? Double.longBitsToDouble(p.getLong(key, 0)) : def;
+        } catch (ClassCastException e) {
+            return def;
+        }
     }
 }

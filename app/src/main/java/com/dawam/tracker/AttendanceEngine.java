@@ -8,11 +8,11 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * محرك الحضور والانصراف. كل الأحداث (تغيّر الشبكة، المنبّهات، الأزرار) تمر من هنا.
+ * محرك الحضور والانصراف. كل الأحداث (تغيّر الشبكة أو الموقع، المنبّهات، الأزرار، الإشعارات) تمر من هنا.
  */
 public final class AttendanceEngine {
-    private static final String NOTE_FORGOT = "لم يُسجَّل الانصراف";
-    private static final String NOTE_ESTIMATED = "انصراف تقديري (آخر انقطاع للشبكة)";
+    static final String NOTE_FORGOT = "لم يُسجَّل الانصراف";
+    static final String NOTE_ESTIMATED = "انصراف تقديري (آخر خروج من العمل)";
 
     private static volatile Runnable listener;
 
@@ -24,7 +24,7 @@ public final class AttendanceEngine {
         listener = r;
     }
 
-    /* ------------------------- أحداث الشبكة ------------------------- */
+    /* ------------------------- الوصول إلى العمل والخروج منه ------------------------- */
 
     public static synchronized void onWorkConnected(Context c, long now) {
         State st = new State(c);
@@ -53,7 +53,9 @@ public final class AttendanceEngine {
             r.inSrc = Record.AUTO;
             db.save(r);
             Notifier.cancel(c, Notifier.ID_REMIND);
-            Notifier.event(c, "تم تسجيل الحضور", "الحضور الساعة " + Calc.time(m));
+            int late = r.late(cfg);
+            Notifier.event(c, "تم تسجيل الحضور", "الحضور الساعة " + Calc.time(m)
+                    + (late > 0 ? " • متأخر " + Calc.dur(late) : ""));
             ReportWriter.write(c);
         }
         changed(c);
@@ -73,7 +75,7 @@ public final class AttendanceEngine {
             Alarms.scheduleGrace(c, now + cfg.graceMinutes * 60_000L);
             Notifier.pending(c, "خرجت الساعة " + Calc.time(m)
                     + ". سيُسجَّل الانصراف تلقائياً الساعة " + Calc.time(m + cfg.graceMinutes)
-                    + " إذا لم تعد إلى شبكة العمل.");
+                    + " إذا لم تعد إلى العمل.");
         }
         changed(c);
     }
@@ -89,8 +91,8 @@ public final class AttendanceEngine {
             Alarms.scheduleGrace(c, pending + cfg.graceMinutes * 60_000L);
             return;
         }
-        if (WifiUtil.isOnWorkWifi(c, cfg)) {
-            // عاد إلى الشبكة لكن الحدث لم يصل
+        if (Presence.atWorkNow(c, cfg)) {
+            // عاد إلى العمل لكن الحدث لم يصل
             st.setOnWork(true);
             clearPending(c, st);
         } else {
@@ -102,7 +104,7 @@ public final class AttendanceEngine {
     public static synchronized void onCheckInWindowStart(Context c, long now) {
         ReportWriter.writeIfMonthChanged(c);
         Config cfg = SettingsStore.load(c);
-        if (cfg.autoEnabled && WifiUtil.isOnWorkWifi(c, cfg)) onWorkConnected(c, now);
+        if (cfg.autoEnabled && Presence.atWorkNow(c, cfg)) onWorkConnected(c, now);
     }
 
     public static synchronized void onReminder(Context c, long now) {
@@ -112,13 +114,12 @@ public final class AttendanceEngine {
         Db db = Db.get(c);
         Record r = db.find(d);
         if (r != null && r.hasIn()) return;
-        if (cfg.autoEnabled && WifiUtil.isOnWorkWifi(c, cfg)) {
+        if (cfg.autoEnabled && Presence.atWorkNow(c, cfg)) {
             onWorkConnected(c, now);
             r = db.find(d);
             if (r != null && r.hasIn()) return;
         }
-        Notifier.reminder(c, "لم يُسجَّل حضورك اليوم",
-                "إذا كنت في العمل فسجّل الحضور الآن.", true);
+        Notifier.reminder(c, "لم يُسجَّل حضورك اليوم", "إذا كنت في العمل فسجّل الحضور الآن.");
     }
 
     /** إعادة الضبط اليومية إذا نُسي الانصراف */
@@ -135,17 +136,48 @@ public final class AttendanceEngine {
                 r.out = m;
                 r.outSrc = Record.AUTO;
                 r.appendNote(NOTE_ESTIMATED);
-                Notifier.event(c, "تم إغلاق اليوم تلقائياً",
-                        "سُجّل الانصراف الساعة " + Calc.time(m) + " (آخر انقطاع لشبكة العمل). يمكنك تعديله من التطبيق.");
+                db.save(r);
+                Notifier.estimated(c, r.date, "سُجّل الانصراف الساعة " + Calc.time(m)
+                        + " (آخر خروج من العمل). يمكنك تعديله.");
             } else {
                 r.appendNote(NOTE_FORGOT);
-                Notifier.reminder(c, "نسيت تسجيل الانصراف",
-                        "لم يُسجَّل انصراف يوم " + r.date + ". افتح التطبيق وأدخل وقت الانصراف يدوياً.", false);
+                db.save(r);
+                Notifier.forgotCheckout(c, r.date, "لم يُسجَّل انصراف يوم " + r.date
+                        + ". اكتب وقت الانصراف هنا (مثل 16:30).");
             }
-            db.save(r);
         }
         ReportWriter.write(c);
         changed(c);
+    }
+
+    /* ------------------------- أزرار الإشعارات ------------------------- */
+
+    /** "انصرفت": تسجيل الانصراف فوراً بوقت الخروج دون انتظار المهلة */
+    public static synchronized void confirmLeft(Context c) {
+        State st = new State(c);
+        if (st.pendingAt() > 0) finalizePending(c, st);
+        changed(c);
+    }
+
+    /** "ما زلت في العمل": إلغاء المهلة */
+    public static synchronized void stillAtWork(Context c) {
+        State st = new State(c);
+        st.setOnWork(true);
+        clearPending(c, st);
+        changed(c);
+    }
+
+    /** إدخال وقت الانصراف من الإشعار. يعيد false إذا لم يوجد حضور لذلك اليوم */
+    public static synchronized boolean setCheckout(Context c, LocalDate date, int minute) {
+        Db db = Db.get(c);
+        Record r = db.find(date);
+        if (r == null || !r.hasIn()) return false;
+        r.out = minute;
+        r.outSrc = Record.MANUAL;
+        r.removeNote(NOTE_FORGOT);
+        db.save(r);
+        recordEdited(c, date);
+        return true;
     }
 
     /* ------------------------- التسجيل اليدوي ------------------------- */
@@ -174,16 +206,17 @@ public final class AttendanceEngine {
         clearPending(c, new State(c));
         r.out = Calc.minuteOfDay(t);
         r.outSrc = Record.MANUAL;
+        r.removeNote(NOTE_FORGOT);
         db.save(r);
         ReportWriter.write(c);
         changed(c);
         return true;
     }
 
-    /** بعد تعديل سجل يدوياً من الواجهة */
+    /** بعد تعديل سجل يدوياً أو استعادة نسخة احتياطية */
     public static synchronized void recordEdited(Context c, LocalDate date) {
         State st = new State(c);
-        if (st.pendingAt() > 0 && Calc.toLocal(st.pendingAt()).toLocalDate().equals(date)) {
+        if (date != null && st.pendingAt() > 0 && Calc.toLocal(st.pendingAt()).toLocalDate().equals(date)) {
             Record r = Db.get(c).find(date);
             if (r == null || !r.isOpen()) clearPending(c, st);
         }
@@ -225,10 +258,12 @@ public final class AttendanceEngine {
         r.outSrc = Record.AUTO;
         db.save(r);
         Config cfg = SettingsStore.load(c);
+        String pay = cfg.hourlyRate() > 0 && r.overtime(cfg) > 0
+                ? " (" + ReportBuilder.money(r.overtimePay(cfg)) + " ريال)" : "";
         Notifier.event(c, "تم تسجيل الانصراف",
                 "الانصراف الساعة " + Calc.time(r.out)
                         + " • مدة البقاء " + Calc.dur(r.stay())
-                        + " • الأوفر تايم " + Calc.dur(r.overtime(cfg)));
+                        + " • الأوفر تايم " + Calc.dur(r.overtime(cfg)) + pay);
         ReportWriter.write(c);
     }
 
@@ -241,6 +276,7 @@ public final class AttendanceEngine {
 
     private static void changed(Context c) {
         Notifier.refreshStatus(c);
+        DawamWidget.updateAll(c);
         Runnable l = listener;
         if (l != null) new Handler(Looper.getMainLooper()).post(l);
     }

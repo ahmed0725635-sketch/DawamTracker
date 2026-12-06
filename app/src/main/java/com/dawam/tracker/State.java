@@ -46,11 +46,21 @@ public final class State {
         p.edit().putString("reportMonth", v).apply();
     }
 
-    public String reportUri() {
-        return p.getString("reportUri", "");
+    /** اكتمل معالج الإعداد الأول */
+    public boolean setupDone() {
+        return p.getBoolean("setupDone", false);
     }
 
-    public void setReportUri(String v) {
-        p.edit().putString("reportUri", v).apply();
+    public void setSetupDone(boolean v) {
+        p.edit().putBoolean("setupDone", v).apply();
+    }
+
+    /** رابط ملف في مجلد Download/Dawam يملكه التطبيق */
+    public String fileUri(String name) {
+        return p.getString("file:" + name, "");
+    }
+
+    public void setFileUri(String name, String uri) {
+        p.edit().putString("file:" + name, uri).apply();
     }
 }
