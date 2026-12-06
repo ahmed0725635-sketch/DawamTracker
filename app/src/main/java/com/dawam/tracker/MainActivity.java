@@ -52,7 +52,7 @@ public class MainActivity extends Activity {
 
     private LinearLayout setupCard, recordList;
     private TextView setupText, todayDate, status, todayIn, todayOut, todayStay, todayStayLabel,
-            todayOt, todayOtLabel, todayOtSub, todayLate, wifiStatus, monthTitle,
+            todayOt, todayOtLabel, todayOtSub, todayWorked, todayLate, wifiStatus, monthTitle,
             sumDays, sumOt, sumShort, sumLate, sumPay, emptyText;
     private OvertimeChart chart;
     private View hero, otTile, payRow, btnOut, btnNext;
@@ -74,6 +74,7 @@ public class MainActivity extends Activity {
         todayOt = findViewById(R.id.todayOt);
         todayOtLabel = findViewById(R.id.todayOtLabel);
         todayOtSub = findViewById(R.id.todayOtSub);
+        todayWorked = findViewById(R.id.todayWorked);
         otTile = findViewById(R.id.otTile);
         hero = findViewById(R.id.hero);
         presenceIcon = findViewById(R.id.presenceIcon);
@@ -220,24 +221,29 @@ public class MainActivity extends Activity {
 
         int required = cfg.requiredMinutes(today);
         todayOtSub.setVisibility(View.GONE);
+        todayWorked.setVisibility(View.GONE);
         int otColor = R.color.t_purple;
         if (r != null && r.isOpen()) {
             int live = Calc.stay(r.in, Calc.minuteOfDay(LocalDateTime.now()));
+            int worked = cfg.workedMinutes(live);
             todayStayLabel.setText("البقاء حتى الآن");
             todayStay.setText(Calc.dur(live));
-            if (live >= required) {
+            showWorked(cfg, live);
+            if (worked >= required) {
                 todayOtLabel.setText("أوفر تايم حتى الآن");
-                todayOt.setText(Calc.dur(live - required));
+                todayOt.setText(Calc.dur(worked - required));
             } else {
+                int needed = cfg.stayNeeded(required);
                 otColor = R.color.t_slate;
                 todayOtLabel.setText("متبقٍ على نهاية الدوام");
-                todayOt.setText(Calc.dur(required - live));
-                todayOtSub.setText("حتى " + Calc.time(r.in + required));
+                todayOt.setText(Calc.dur(Math.max(0, needed - live)));
+                todayOtSub.setText("حتى " + Calc.time((r.in + needed) % 1440));
                 todayOtSub.setVisibility(View.VISIBLE);
             }
         } else if (r != null && r.stay() >= 0) {
             todayStayLabel.setText("مدة البقاء");
             todayStay.setText(Calc.dur(r.stay()));
+            showWorked(cfg, r.stay());
             int ot = r.overtime(cfg), sh = r.shortage(cfg);
             if (sh > 0) {
                 otColor = R.color.t_red;
@@ -366,7 +372,9 @@ public class MainActivity extends Activity {
             if (tmp.stay() >= 0) {
                 String pay = cfg.hourlyRate() > 0
                         ? " • " + ReportBuilder.money(tmp.overtimePay(cfg)) + " ريال" : "";
-                summary.setText("مدة البقاء " + Calc.dur(tmp.stay()) + "\nأوفر تايم "
+                int worked = tmp.worked(cfg);
+                summary.setText("مدة البقاء " + Calc.dur(tmp.stay())
+                        + (worked != tmp.stay() ? " • عمل فعلي " + Calc.dur(worked) : "") + "\nأوفر تايم "
                         + Calc.dur(tmp.overtime(cfg)) + pay + " • نقص " + Calc.dur(tmp.shortage(cfg)));
             } else {
                 summary.setText(cfg.isWorkDay(date) ? "" : "يوم عطلة: كل مدة العمل أوفر تايم");
@@ -526,6 +534,15 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         WifiMonitorService.sync(this, true);
         refresh();
+    }
+
+    /** سطر «عمل فعلي» تحت مدة البقاء إذا كانت هناك استراحة مخصومة */
+    private void showWorked(Config cfg, int stay) {
+        int worked = cfg.workedMinutes(stay);
+        if (worked >= 0 && worked != stay) {
+            todayWorked.setText("عمل فعلي " + Calc.dur(worked));
+            todayWorked.setVisibility(View.VISIBLE);
+        }
     }
 
     private void tint(View v, int colorRes) {

@@ -22,6 +22,7 @@ public final class SettingsStore {
         cfg.outStart = p.getInt("outStart", d.outStart);
         cfg.outEnd = p.getInt("outEnd", d.outEnd);
         cfg.graceMinutes = p.getInt("graceMinutes", d.graceMinutes);
+        cfg.breakMinutes = p.getInt("breakMinutes", d.breakMinutes);
         cfg.reminderAt = p.getInt("reminderAt", d.reminderAt);
         cfg.resetAt = p.getInt("resetAt", d.resetAt);
         cfg.workDaysMask = p.getInt("workDaysMask", d.workDaysMask);
@@ -49,6 +50,7 @@ public final class SettingsStore {
                 .putInt("outStart", cfg.outStart)
                 .putInt("outEnd", cfg.outEnd)
                 .putInt("graceMinutes", cfg.graceMinutes)
+                .putInt("breakMinutes", cfg.breakMinutes)
                 .putInt("reminderAt", cfg.reminderAt)
                 .putInt("resetAt", cfg.resetAt)
                 .putInt("workDaysMask", cfg.workDaysMask)

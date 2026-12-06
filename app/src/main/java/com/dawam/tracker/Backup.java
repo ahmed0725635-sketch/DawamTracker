@@ -84,6 +84,7 @@ public final class Backup {
         o.put("outStart", c.outStart);
         o.put("outEnd", c.outEnd);
         o.put("graceMinutes", c.graceMinutes);
+        o.put("breakMinutes", c.breakMinutes);
         o.put("reminderAt", c.reminderAt);
         o.put("resetAt", c.resetAt);
         o.put("workDaysMask", c.workDaysMask);
@@ -115,6 +116,7 @@ public final class Backup {
         c.outStart = o.optInt("outStart", d.outStart);
         c.outEnd = o.optInt("outEnd", d.outEnd);
         c.graceMinutes = o.optInt("graceMinutes", d.graceMinutes);
+        c.breakMinutes = o.optInt("breakMinutes", d.breakMinutes);
         c.reminderAt = o.optInt("reminderAt", d.reminderAt);
         c.resetAt = o.optInt("resetAt", d.resetAt);
         c.workDaysMask = o.optInt("workDaysMask", d.workDaysMask);
