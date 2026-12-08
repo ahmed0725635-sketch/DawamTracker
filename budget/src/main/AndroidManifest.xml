@@ -8,15 +8,8 @@
         android:protectionLevel="signature" />
 
     <uses-permission android:name="com.dawam.tracker.permission.READ_OVERTIME" />
-    <uses-permission android:name="android.permission.RECEIVE_SMS" />
-    <uses-permission android:name="android.permission.READ_SMS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
-    <!-- الجوال لا يلزمه دعم الاتصال: الرسائل اختيارية -->
-    <uses-feature
-        android:name="android.hardware.telephony"
-        android:required="false" />
 
     <queries>
         <package android:name="com.dawam.tracker" />
@@ -40,12 +33,19 @@
             </intent-filter>
         </activity>
 
+        <!-- مشاركة رسالة البنك من تطبيق الرسائل إلى «ميزانيتي» -->
         <activity
             android:name=".AddActivity"
-            android:exported="false"
+            android:exported="true"
             android:label="إضافة مصروف"
             android:parentActivityName=".MainActivity"
-            android:windowSoftInputMode="adjustResize" />
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter android:label="تسجيل في ميزانيتي">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
 
         <activity
             android:name=".SetupActivity"
@@ -84,12 +84,12 @@
             android:label="التقارير"
             android:parentActivityName=".MainActivity" />
 
+        <!-- نص رسالة البنك أو إشعاره من MacroDroid (لا يحتاج التطبيق أي صلاحية حساسة) -->
         <receiver
-            android:name=".SmsReceiver"
-            android:exported="true"
-            android:permission="android.permission.BROADCAST_SMS">
-            <intent-filter android:priority="999">
-                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            android:name=".BankTextReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.dawam.budget.BANK_TEXT" />
             </intent-filter>
         </receiver>
 

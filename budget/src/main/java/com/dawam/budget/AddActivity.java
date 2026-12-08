@@ -2,6 +2,9 @@ package com.dawam.budget;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
 import android.os.Bundle;
@@ -24,6 +27,7 @@ import java.util.List;
 public class AddActivity extends Activity {
     static final String EXTRA_ID = "id";
     static final String EXTRA_TYPE = "type";
+    static final String EXTRA_PASTE = "paste";
 
     private Ui ui;
     private Txn editing;
@@ -33,6 +37,10 @@ public class AddActivity extends Activity {
     private EditText amount, note;
     private LinearLayout catBox;
     private final List<View> catTiles = new ArrayList<>();
+    private RadioGroup seg;
+    private TextView pasteInfo;
+    /** بصمة رسالة البنك الملصقة أو المشاركة (لمنع تكرارها) */
+    private String smsKey = "";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -52,6 +60,53 @@ public class AddActivity extends Activity {
         setTitle(editing != null ? "تعديل الحركة" : type == Txn.INCOME ? "إضافة دخل" : "إضافة مصروف");
         build(d);
         if (editing == null) getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        Intent in = getIntent();
+        if (editing == null && Intent.ACTION_SEND.equals(in.getAction())) {
+            CharSequence shared = in.getCharSequenceExtra(Intent.EXTRA_TEXT);
+            if (shared != null) applyText(shared.toString());
+        } else if (editing == null && in.getBooleanExtra(EXTRA_PASTE, false)) {
+            amount.post(this::paste);
+        }
+    }
+
+    /** يقرأ نص رسالة البنك من الحافظة */
+    private void paste() {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        ClipData clip = cm == null ? null : cm.getPrimaryClip();
+        CharSequence text = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).coerceToText(this) : null;
+        if (text == null || text.toString().trim().isEmpty()) {
+            Toast.makeText(this, "انسخ رسالة البنك أولاً ثم اضغط لصق", Toast.LENGTH_LONG).show();
+            return;
+        }
+        applyText(text.toString());
+    }
+
+    /** يملأ المبلغ والفئة والوصف من نص رسالة البنك */
+    private void applyText(String text) {
+        SmsParser.Result r = SmsParser.parse(text);
+        if (r == null) {
+            Toast.makeText(this, "لم أجد عملية صرف في هذا النص", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Data d = Store.get(this);
+        type = Txn.EXPENSE;
+        if (seg != null) seg.check(seg.getChildAt(0).getId());
+        catBox.setVisibility(View.VISIBLE);
+        amount.setText(Ui.plain(r.amount));
+        amount.setSelection(amount.getText().length());
+        category = d.category(r.category).id;
+        paintCategories(d);
+        note.setText(r.merchant.isEmpty() ? r.kind : r.merchant);
+        smsKey = SmsParser.key(text);
+        pasteInfo.setVisibility(View.VISIBLE);
+        if (d.seen(smsKey)) {
+            pasteInfo.setText("⚠ سبق تسجيل هذه الرسالة. احفظ فقط إذا كانت عملية جديدة.");
+            pasteInfo.setTextColor(getColor(R.color.bad));
+        } else {
+            pasteInfo.setText("قُرئت من رسالة البنك: " + r.kind + " " + Money.sar(r.amount)
+                    + ". راجع الفئة ثم اضغط حفظ.");
+            pasteInfo.setTextColor(getColor(R.color.ok));
+        }
     }
 
     /** آخر فئة مستخدمة يدوياً تُقترح أولاً */
@@ -68,7 +123,7 @@ public class AddActivity extends Activity {
         boolean locked = editing != null && editing.type == Txn.SAVING;
 
         LinearLayout top = ui.card(col);
-        RadioGroup seg = null;
+        seg = null;
         if (!locked) {
             seg = ui.segments(top, new String[]{"مصروف", "دخل إضافي"}, type == Txn.INCOME ? 1 : 0);
             ((LinearLayout.LayoutParams) seg.getLayoutParams()).topMargin = 0;
@@ -83,6 +138,9 @@ public class AddActivity extends Activity {
         TextView cur = ui.hint(top, "المبلغ بالريال");
         cur.setGravity(Gravity.CENTER);
         if (editing == null) amount.requestFocus();
+        pasteInfo = ui.hint(top, "");
+        pasteInfo.setVisibility(View.GONE);
+        if (editing == null) ui.secondary(top, "لصق رسالة البنك", v -> paste());
 
         catBox = ui.section(col, "الفئة", R.drawable.ic_dots, R.color.t_slate);
         fillCategories(d);
@@ -100,7 +158,7 @@ public class AddActivity extends Activity {
         note = ui.field(more, editing != null ? editing.note : "", "الوصف (اختياري): مثلاً مطعم، هدية…");
         ui.dateRow(more, "التاريخ", date, null);
         if (editing != null && editing.source == Txn.SMS) {
-            ui.hint(more, "سُجّلت تلقائياً من رسالة البنك. يمكنك تغيير الفئة أو المبلغ.");
+            ui.hint(more, "سُجّلت من رسالة البنك. يمكنك تغيير الفئة أو المبلغ.");
         }
 
         ui.primary(col, "حفظ", v -> save());
@@ -207,6 +265,11 @@ public class AddActivity extends Activity {
             LocalDateTime when = date[0].equals(LocalDate.now()) ? LocalDateTime.now()
                     : date[0].atTime(isNew ? java.time.LocalTime.NOON : t.dateTime().toLocalTime());
             t.time = Txn.millis(when);
+        }
+        if (isNew && !smsKey.isEmpty() && t.type == Txn.EXPENSE) {
+            t.source = Txn.SMS;
+            t.smsKey = smsKey;
+            d.markSeen(smsKey);
         }
         if (isNew) d.add(t);
         Store.save(this);

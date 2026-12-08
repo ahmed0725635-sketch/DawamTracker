@@ -198,11 +198,30 @@ public final class Data {
         return s;
     }
 
-    /** يسجّل رسالة بنك إن لم تُسجَّل من قبل */
-    public Txn addSms(SmsParser.Result r, String key, long time) {
-        if (seenSms.contains(key)) return null;
+    /** هل سُجّلت هذه الرسالة من قبل؟ */
+    public boolean seen(String key) {
+        return seenSms.contains(key);
+    }
+
+    public void markSeen(String key) {
+        if (key == null || key.isEmpty() || seenSms.contains(key)) return;
         seenSms.add(key);
         while (seenSms.size() > 600) seenSms.remove(0);
+    }
+
+    /**
+     * يسجّل رسالة بنك تلقائياً إن لم تُسجَّل من قبل.
+     * يتجاهل أيضاً نفس المبلغ إذا سُجّل تلقائياً خلال 5 دقائق (نفس العملية من الرسالة ومن إشعار تطبيق البنك).
+     */
+    public Txn addSms(SmsParser.Result r, String key, long time) {
+        if (seenSms.contains(key)) return null;
+        for (Txn t : txns) {
+            if (t.source == Txn.SMS && Math.abs(t.amount - r.amount) < 0.005 && Math.abs(t.time - time) < 5 * 60_000L) {
+                markSeen(key);
+                return null;
+            }
+        }
+        markSeen(key);
         Txn t = new Txn(r.amount, Txn.EXPENSE, r.category,
                 r.merchant.isEmpty() ? r.kind : r.merchant, time);
         t.source = Txn.SMS;
