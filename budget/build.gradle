@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+}
+
+// رقم الإصدار يزيد تلقائياً مع كل بناء على GitHub Actions
+def runNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1') as int
+
+// توقيع ثابت (اختياري) عبر أسرار GitHub، وإلا يُستخدم مفتاح debug
+def keystoreFile = System.getenv('KEYSTORE_FILE')
+
+android {
+    namespace 'com.dawam.budget'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.dawam.budget'
+        minSdk 29
+        targetSdk 34
+        versionCode runNumber
+        versionName "1.0.${runNumber}"
+    }
+
+    signingConfigs {
+        release {
+            if (keystoreFile) {
+                storeFile file(keystoreFile)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystoreFile ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

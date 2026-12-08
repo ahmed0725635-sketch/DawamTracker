@@ -42,16 +42,24 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon testReleaseUnitTest assembleRelease
           cp app/build/outputs/apk/release/app-release.apk DawamTracker.apk
+          cp budget/build/outputs/apk/release/budget-release.apk Mizanyati.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: DawamTracker
           path: DawamTracker.apk
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mizanyati
+          path: Mizanyati.apk
+
       - name: Publish release
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: سجل الدوام 1.0.${{ github.run_number }}
-          files: DawamTracker.apk
+          name: سجل الدوام وميزانيتي 1.0.${{ github.run_number }}
+          files: |
+            DawamTracker.apk
+            Mizanyati.apk

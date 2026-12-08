@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- قراءة الأوفر تايم من تطبيق «ميزانيتي» فقط (نفس مفتاح التوقيع) -->
+    <permission
+        android:name="com.dawam.tracker.permission.READ_OVERTIME"
+        android:label="قراءة الأوفر تايم من سجل الدوام"
+        android:protectionLevel="signature" />
+
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- قراءة اسم شبكة الوايفاي تتطلب إذن الموقع منذ أندرويد 10 -->
@@ -51,6 +57,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Detects arrival at and departure from the workplace (Wi-Fi or location) to record attendance automatically" />
         </service>
+
+        <provider
+            android:name=".OvertimeProvider"
+            android:authorities="com.dawam.tracker.overtime"
+            android:exported="true"
+            android:readPermission="com.dawam.tracker.permission.READ_OVERTIME" />
 
         <receiver
             android:name=".AlarmReceiver"

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ميزانيتي</string>
+    <string name="widget_desc">المتبقي من الراتب والمسموح اليومي مع زر إضافة مصروف</string>
+</resources>

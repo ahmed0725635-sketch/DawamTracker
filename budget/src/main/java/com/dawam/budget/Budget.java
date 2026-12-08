@@ -1,0 +1,165 @@
+package com.dawam.budget;
+
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * محرك الميزانية لدورة راتب واحدة.
+ * الدخل = الراتب + أوفر تايم (شهر الدورة − التأخير) + استلام الجمعية + دخل إضافي.
+ * المتبقي = الدخل − المصاريف المسجلة − الادخار − الالتزامات التي لم تُدفع بعد في هذه الدورة.
+ * المسموح اليومي = المتبقي ÷ الأيام الباقية حتى الراتب القادم.
+ */
+public final class Budget {
+
+    /** حالة فئة: الصرف مقابل الميزانية */
+    public static final class CatState {
+        public final Category category;
+        public double spent;
+        public int count;
+
+        CatState(Category c) {
+            category = c;
+        }
+
+        public double budget() {
+            return category.budget;
+        }
+
+        /** نسبة الصرف من الميزانية (0 إذا لا ميزانية) */
+        public double ratio() {
+            return category.budget > 0 ? spent / category.budget : 0;
+        }
+
+        /** 0 طبيعي، 1 اقترب (تجاوز نسبة التنبيه)، 2 تجاوز الميزانية */
+        public int level(int alertPercent) {
+            if (category.budget <= 0) return 0;
+            if (spent > category.budget + 0.005) return 2;
+            if (spent >= category.budget * alertPercent / 100.0) return 1;
+            return 0;
+        }
+    }
+
+    /** التزام في هذه الدورة مع تاريخ استحقاقه وحالة الدفع */
+    public static final class Due {
+        public final Commitment commitment;
+        public final LocalDate date;
+        public final boolean paid;
+
+        Due(Commitment c, LocalDate date, boolean paid) {
+            this.commitment = c;
+            this.date = date;
+            this.paid = paid;
+        }
+    }
+
+    public final Cycle cycle;
+    public double salary;
+    public double overtime;
+    public YearMonth overtimeMonth;
+    public double jamiyaPayout;
+    public double extraIncome;
+    public double spent;
+    public double saved;
+    /** مجموع التزامات الدورة كلها (المدفوع وغير المدفوع) */
+    public double commitments;
+    /** الالتزامات التي لم تُدفع بعد (محجوزة من المتبقي) */
+    public double reserved;
+    public final List<Due> dues = new ArrayList<>();
+    public final Map<Long, CatState> categories = new LinkedHashMap<>();
+
+    private Budget(Cycle cycle) {
+        this.cycle = cycle;
+    }
+
+    public double income() {
+        return salary + overtime + jamiyaPayout + extraIncome;
+    }
+
+    public double remaining() {
+        return income() - spent - saved - reserved;
+    }
+
+    /** المسموح صرفه يومياً حتى الراتب القادم */
+    public double dailyAllowance(LocalDate today) {
+        if (today.isAfter(cycle.end)) return 0;
+        return Math.max(0, remaining()) / cycle.daysLeft(today);
+    }
+
+    /** نسبة ما بقي من الدخل (0..1) */
+    public double remainingRatio() {
+        double inc = income();
+        return inc <= 0 ? 0 : Math.max(0, Math.min(1, remaining() / inc));
+    }
+
+    /** المصروف اليوم */
+    public static double spentOn(Collection<Txn> txns, LocalDate d) {
+        double s = 0;
+        for (Txn t : txns) if (t.type == Txn.EXPENSE && t.date().equals(d)) s += t.amount;
+        return s;
+    }
+
+    /**
+     * @param txns         حركات الدورة (يُتجاهل ما هو خارجها)
+     * @param overtimePay  أوفر تايم شهر العمل المصروف مع هذه الدورة
+     */
+    public static Budget compute(Settings s, Cycle cycle, Collection<Txn> txns, Collection<Commitment> commitments,
+                                 Collection<Category> cats, double overtimePay) {
+        Budget b = new Budget(cycle);
+        b.salary = s.salary;
+        b.overtimeMonth = s.overtimeWorkMonth(cycle.month);
+        b.overtime = Math.max(0, overtimePay);
+        for (Category c : cats) b.categories.put(c.id, new CatState(c));
+
+        List<Long> paidCommitments = new ArrayList<>();
+        for (Txn t : txns) {
+            if (!cycle.contains(t.date())) continue;
+            switch (t.type) {
+                case Txn.INCOME:
+                    b.extraIncome += t.amount;
+                    break;
+                case Txn.SAVING:
+                    b.saved += t.amount;
+                    break;
+                default:
+                    b.spent += t.amount;
+                    CatState cs = b.categories.get(t.category);
+                    if (cs == null) cs = b.categories.get(Category.OTHER);
+                    if (cs != null) {
+                        cs.spent += t.amount;
+                        cs.count++;
+                    }
+                    if (t.source == Txn.COMMITMENT) paidCommitments.add(t.ref);
+            }
+        }
+        for (Commitment c : commitments) {
+            if (!c.appliesTo(cycle.month)) continue;
+            boolean paid = paidCommitments.contains(c.id);
+            b.commitments += c.amount;
+            if (!paid) b.reserved += c.amount;
+            b.jamiyaPayout += c.payoutIn(cycle.month);
+            b.dues.add(new Due(c, cycle.dateOfDay(c.day), paid));
+        }
+        b.dues.sort((x, y) -> x.date.compareTo(y.date));
+        return b;
+    }
+
+    /** الالتزامات التي حلّ موعدها (حتى اليوم) ولم تُسجَّل بعد */
+    public List<Commitment> dueUnpaid(LocalDate today) {
+        List<Commitment> l = new ArrayList<>();
+        for (Due d : dues) if (!d.paid && !d.date.isAfter(today)) l.add(d.commitment);
+        return l;
+    }
+
+    /** مجموع الصرف حسب الفئة مرتباً تنازلياً (للتقارير) */
+    public List<CatState> byCategorySorted() {
+        List<CatState> l = new ArrayList<>();
+        for (CatState c : categories.values()) if (c.spent > 0) l.add(c);
+        l.sort((x, y) -> Double.compare(y.spent, x.spent));
+        return l;
+    }
+}
