@@ -265,10 +265,15 @@ public class BudgetTest {
         Data d = Data.fresh();
         SmsParser.Result r = SmsParser.parse("شراء\nمبلغ: SAR 45.50\nلدى: STARBUCKS");
         assertNotNull(r);
-        String key = SmsParser.key("AlRajhiBank", "شراء\nمبلغ: SAR 45.50\nلدى: STARBUCKS");
+        String key = SmsParser.key("شراء\nمبلغ: SAR 45.50\nلدى: STARBUCKS");
         assertNotNull(d.addSms(r, key, 1_700_000_000_000L));
         assertNull(d.addSms(r, key, 1_700_000_000_000L));
-        assertEquals(1, d.txns.size());
+        // نفس العملية من إشعار تطبيق البنك بنص مختلف خلال دقيقتين: لا تتكرر
+        SmsParser.Result app = SmsParser.parse("عملية شراء بمبلغ 45.50 ر.س لدى STARBUCKS");
+        assertNull(d.addSms(app, SmsParser.key("عملية شراء بمبلغ 45.50 ر.س لدى STARBUCKS"), 1_700_000_120_000L));
+        // نفس المبلغ بعد ساعة: عملية جديدة
+        assertNotNull(d.addSms(app, SmsParser.key("x"), 1_700_003_600_000L));
+        assertEquals(2, d.txns.size());
         assertEquals("STARBUCKS", d.txns.get(0).note);
         assertEquals(Category.FOOD, d.txns.get(0).category);
     }

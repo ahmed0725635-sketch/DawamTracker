@@ -6,10 +6,8 @@ import android.app.AlertDialog;
 import android.app.TimePickerDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -26,7 +24,7 @@ import java.util.Locale;
 /** الإعدادات: الراتب، الأوفر تايم، الفئات والميزانيات، رسائل البنك، التنبيهات، والنسخ الاحتياطي */
 public class SettingsActivity extends Activity {
     static final String EXTRA_SECTION = "section";
-    static final int REQ_SMS = 31, REQ_RESTORE = 32, REQ_NOTIF = 33;
+    static final int REQ_RESTORE = 32, REQ_NOTIF = 33;
     /** خيارات تأخير الأوفر تايم بالترتيب المعروض */
     static final int[] DELAYS = {2, 1, 3, 0};
     static final String[] DELAY_LABELS = {
@@ -110,13 +108,17 @@ public class SettingsActivity extends Activity {
         // رسائل البنك
         LinearLayout sm = ui.section(col, "رسائل البنك", R.drawable.ic_sms, R.color.t_blue);
         sm.setTag("sms");
-        sms = ui.toggle(sm, "تسجيل المصاريف تلقائياً من رسائل البنك", s.smsCapture && smsGranted());
-        ui.hint(sm, "يقرأ رسائل الشراء والسحب من الراجحي والأهلي والإنماء والرياض والبلاد و STC Pay وغيرها، "
-                + "ويتجاهل رموز التحقق والعمليات المرفوضة والحوالات الواردة. لا تغادر الرسائل جوالك.");
-        sms.setOnCheckedChangeListener((b, on) -> {
-            if (on && !smsGranted()) requestSms();
-        });
-        ui.secondary(sm, "استيراد رسائل هذه الدورة", v -> importSms());
+        ui.hint(sm, "لا يطلب «ميزانيتي» إذن قراءة الرسائل أو الإشعارات. يقرأ رسائل الشراء والسحب والسداد "
+                + "(الراجحي، الأهلي، الإنماء، الرياض، البلاد، STC Pay وغيرها) بإحدى طريقتين:");
+        ui.title(sm, "1. يدوياً بضغطتين").setPadding(0, ui.dp(12), 0, 0);
+        ui.hint(sm, "اضغط مطولاً على رسالة البنك ← مشاركة ← «ميزانيتي»، أو انسخها ثم اضغط الزر:");
+        ui.secondary(sm, "لصق رسالة البنك", v -> startActivity(new Intent(this, AddActivity.class)
+                .putExtra(AddActivity.EXTRA_PASTE, true)));
+        ui.title(sm, "2. تلقائياً عبر MacroDroid").setPadding(0, ui.dp(14), 0, 0);
+        sms = ui.toggle(sm, "استقبال رسائل البنك من MacroDroid", s.smsCapture);
+        ui.hint(sm, "MacroDroid يقرأ إشعار البنك ويرسله إلى «ميزانيتي» فيُسجَّل المصروف ويصلك إشعار لتعديله أو حذفه.");
+        ui.secondary(sm, "طريقة الإعداد خطوة بخطوة", v -> macroDroidHelp());
+        ui.secondary(sm, "نسخ اسم الإجراء", v -> copy(BankTextReceiver.ACTION));
 
         // التنبيهات
         LinearLayout al = ui.section(col, "التنبيهات", R.drawable.ic_bell, R.color.t_amber);
@@ -189,7 +191,7 @@ public class SettingsActivity extends Activity {
         s.payday = pd;
         s.overtimeAuto = otAuto.isChecked();
         s.overtimeDelay = DELAYS[Ui.selectedIndex(delay)];
-        s.smsCapture = sms.isChecked() && smsGranted();
+        s.smsCapture = sms.isChecked();
         s.dailyReminder = daily.isChecked();
         s.reminderMinute = reminder[0];
         s.budgetAlerts = alerts.isChecked();
@@ -272,54 +274,31 @@ public class SettingsActivity extends Activity {
 
     /* ------------------------- رسائل البنك ------------------------- */
 
-    private boolean smsGranted() {
-        return checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
-                && checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
+    private void copy(String text) {
+        android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("ميزانيتي", text));
+        Toast.makeText(this, "نُسخ: " + text, Toast.LENGTH_SHORT).show();
     }
 
-    private void requestSms() {
-        requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS}, REQ_SMS);
-    }
-
-    private void importSms() {
-        if (!smsGranted()) {
-            requestSms();
-            return;
-        }
-        int n = SmsImport.importCycle(this);
-        Toast.makeText(this, n < 0 ? "تعذّرت قراءة الرسائل" : n == 0 ? "لا رسائل صرف جديدة في هذه الدورة"
-                : "تم تسجيل " + n + " عملية من رسائل البنك", Toast.LENGTH_LONG).show();
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
-        super.onRequestPermissionsResult(req, perms, res);
-        if (req != REQ_SMS) return;
-        if (smsGranted()) {
-            sms.setChecked(true);
-            Store.get(this).settings.smsCapture = true;
-            Store.save(this);
-            int n = SmsImport.importCycle(this);
-            if (n > 0) Toast.makeText(this, "تم تسجيل " + n + " عملية من رسائل هذه الدورة", Toast.LENGTH_LONG).show();
-        } else {
-            sms.setChecked(false);
-            explainRestricted(this);
-        }
-    }
-
-    /** أندرويد 13+ يمنع صلاحية الرسائل للتطبيقات المثبتة من ملف حتى يُسمح بالإعدادات المقيدة */
-    static void explainRestricted(Activity a) {
-        new AlertDialog.Builder(a)
-                .setTitle("صلاحية الرسائل")
-                .setMessage("إذا لم تظهر نافذة السماح أو كان الخيار معطلاً:\n\n"
-                        + "1. افتح معلومات التطبيق (الزر بالأسفل)\n"
-                        + "2. اضغط النقاط الثلاث ⋮ أعلى الشاشة\n"
-                        + "3. اختر «السماح بالإعدادات المقيدة»\n"
-                        + "4. ادخل «الأذونات» ← «الرسائل القصيرة» ← سماح\n\n"
-                        + "ثم عد وفعّل الخيار مرة أخرى.")
-                .setPositiveButton("معلومات التطبيق", (x, w) -> a.startActivity(new Intent(
-                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + a.getPackageName()))))
-                .setNegativeButton("لاحقاً", null)
+    private void macroDroidHelp() {
+        new AlertDialog.Builder(this)
+                .setTitle("الإعداد في MacroDroid")
+                .setMessage("أنشئ ماكرو جديداً:\n\n"
+                        + "① المشغّل (Trigger):\n"
+                        + "«إشعار مستلم» Notification Received ← اختر تطبيق البنك أو STC Pay "
+                        + "(أو تطبيق الرسائل إذا كان البنك يرسل SMS).\n\n"
+                        + "② الإجراء (Action):\n"
+                        + "«إرسال نية» Send Intent، ثم:\n"
+                        + "• Target: Broadcast\n"
+                        + "• Action: " + BankTextReceiver.ACTION + "\n"
+                        + "• Package: com.dawam.budget\n"
+                        + "• Extra 1: الاسم text والقيمة [notification_title] [notification]\n\n"
+                        + "③ احفظ الماكرو وفعّله، ثم فعّل «استقبال رسائل البنك من MacroDroid» هنا واحفظ الإعدادات.\n\n"
+                        + "إذا اخترت المشغّل «رسالة SMS مستلمة» فاجعل القيمة [sms_message].\n\n"
+                        + "تُتجاهل رموز التحقق والعمليات المرفوضة والحوالات الواردة، ولا تتكرر العملية إذا وصلت "
+                        + "من الرسالة ومن تطبيق البنك معاً.")
+                .setPositiveButton("نسخ اسم الإجراء", (x, w) -> copy(BankTextReceiver.ACTION))
+                .setNegativeButton("إغلاق", null)
                 .show();
     }
 

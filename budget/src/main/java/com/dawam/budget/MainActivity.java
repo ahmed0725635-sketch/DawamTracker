@@ -221,7 +221,7 @@ public class MainActivity extends Activity {
                 txns.size() > 8 ? "الكل" : null, v -> startActivity(new Intent(this, ReportsActivity.class)));
         if (txns.isEmpty()) {
             TextView t = ui.hint(c, "لا حركات في هذه الدورة بعد. اضغط «مصروف» لإضافة أول مصروف"
-                    + (d.settings.smsCapture ? "، أو ستُسجَّل تلقائياً من رسائل البنك." : "."));
+                    + (d.settings.smsCapture ? "، أو ستُسجَّل تلقائياً من رسائل البنك عبر MacroDroid." : "."));
             t.setGravity(Gravity.CENTER);
             t.setPadding(0, ui.dp(10), 0, ui.dp(6));
             return;

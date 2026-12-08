@@ -85,14 +85,11 @@ public class SetupActivity extends Activity {
                 });
                 break;
             default:
-                ui.hero(c, R.drawable.ic_sms, R.color.t_blue, "رسائل البنك والتنبيهات");
-                ui.body(c, "اختياري: يسجّل التطبيق مصاريفك تلقائياً من رسائل الشراء التي تصلك من البنك، "
-                        + "ويذكّرك بالالتزامات وتجاوز الميزانيات.").setGravity(Gravity.CENTER);
-                boolean smsOk = checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED
-                        && checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
-                status(c, smsOk, "قراءة رسائل البنك", "السماح بالرسائل",
-                        v -> requestPermissions(new String[]{Manifest.permission.RECEIVE_SMS,
-                                Manifest.permission.READ_SMS}, SettingsActivity.REQ_SMS));
+                ui.hero(c, R.drawable.ic_bell, R.color.t_blue, "التنبيهات ورسائل البنك");
+                ui.body(c, "يذكّرك التطبيق بالالتزامات قبل موعدها وبتجاوز الميزانيات، وبتسجيل مصاريف اليوم مساءً.")
+                        .setGravity(Gravity.CENTER);
+                ui.hint(c, "رسائل البنك: شاركها إلى «ميزانيتي» أو الصقها في شاشة الإضافة، أو اربطها تلقائياً "
+                        + "عبر MacroDroid من الإعدادات ← رسائل البنك.").setGravity(Gravity.CENTER);
                 if (Build.VERSION.SDK_INT >= 33) {
                     boolean nOk = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                             == PackageManager.PERMISSION_GRANTED;
@@ -158,14 +155,6 @@ public class SetupActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
         super.onRequestPermissionsResult(req, perms, res);
-        if (req == SettingsActivity.REQ_SMS) {
-            boolean ok = res.length > 0;
-            for (int r : res) ok &= r == PackageManager.PERMISSION_GRANTED;
-            Store.get(this).settings.smsCapture = ok;
-            Store.save(this);
-            if (ok) SmsImport.importCycle(this);
-            else SettingsActivity.explainRestricted(this);
-        }
         show();
     }
 

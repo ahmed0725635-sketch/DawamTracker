@@ -164,12 +164,11 @@ public final class SmsParser {
     }
 
     /**
-     * بصمة الرسالة لمنع تسجيلها مرتين (من الاستقبال المباشر ومن استيراد صندوق الرسائل).
-     * لا تتضمن الوقت لأن وقت الإرسال ووقت الاستلام قد يختلفان؛ رسائل البنوك تتضمن تاريخها ورصيدها فتبقى مميزة.
+     * بصمة الرسالة لمنع تسجيلها مرتين (قد تصل نفس الرسالة من الإشعار ومن الرسائل).
+     * لا تتضمن الوقت ولا المرسل؛ رسائل البنوك تتضمن تاريخها ورصيدها فتبقى مميزة.
      */
-    public static String key(String sender, String body) {
-        String b = body == null ? "" : body.replaceAll("\\s+", " ").trim();
-        String s = sender == null ? "" : sender.toLowerCase(Locale.ROOT);
-        return Integer.toHexString(s.hashCode()) + "-" + Integer.toHexString(b.hashCode()) + "-" + b.length();
+    public static String key(String body) {
+        String b = body == null ? "" : Money.westernDigits(body).replaceAll("\\s+", " ").trim();
+        return Integer.toHexString(b.hashCode()) + "-" + b.length();
     }
 }

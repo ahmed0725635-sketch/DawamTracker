@@ -23,7 +23,7 @@ final class Notifier {
 
     static void ensureChannels(Context c) {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CH_SPEND, "المصاريف من رسائل البنك",
+        nm.createNotificationChannel(new NotificationChannel(CH_SPEND, "المصاريف المسجلة تلقائياً",
                 NotificationManager.IMPORTANCE_DEFAULT));
         nm.createNotificationChannel(new NotificationChannel(CH_ALERT, "تنبيهات الميزانية",
                 NotificationManager.IMPORTANCE_HIGH));
@@ -66,7 +66,7 @@ final class Notifier {
     }
 
     /** مصروف التُقط من رسالة البنك، مع زرّي تعديل وحذف */
-    static void smsCaptured(Context c, Txn t, Budget b) {
+    static void captured(Context c, Txn t, Budget b) {
         Data d = Store.get(c);
         String title = "سُجّل مصروف " + Money.sar(t.amount);
         String text = t.note + " • " + d.category(t.category).name
