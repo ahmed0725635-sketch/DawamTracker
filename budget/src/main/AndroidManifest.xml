@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- نفس الصلاحية المعرّفة في «سجل الدوام»: لا تُمنح إلا لتطبيق موقَّع بنفس المفتاح -->
+    <permission
+        android:name="com.dawam.tracker.permission.READ_OVERTIME"
+        android:label="قراءة الأوفر تايم من سجل الدوام"
+        android:protectionLevel="signature" />
+
+    <uses-permission android:name="com.dawam.tracker.permission.READ_OVERTIME" />
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
+    <!-- الجوال لا يلزمه دعم الاتصال: الرسائل اختيارية -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
+
+    <queries>
+        <package android:name="com.dawam.tracker" />
+    </queries>
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/AppTheme">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <activity
+            android:name=".AddActivity"
+            android:exported="false"
+            android:label="إضافة مصروف"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".SetupActivity"
+            android:exported="false"
+            android:label="إعداد ميزانيتي"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false"
+            android:label="الإعدادات"
+            android:parentActivityName=".MainActivity"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".CommitmentsActivity"
+            android:exported="false"
+            android:label="الالتزامات والجمعيات"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".GoalsActivity"
+            android:exported="false"
+            android:label="أهداف الادخار"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".DebtsActivity"
+            android:exported="false"
+            android:label="الديون والسلف"
+            android:parentActivityName=".MainActivity" />
+
+        <activity
+            android:name=".ReportsActivity"
+            android:exported="false"
+            android:label="التقارير"
+            android:parentActivityName=".MainActivity" />
+
+        <receiver
+            android:name=".SmsReceiver"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".ActionReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
+            android:name=".BudgetWidget"
+            android:exported="true"
+            android:label="ميزانيتي">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_info" />
+        </receiver>
+    </application>
+</manifest>

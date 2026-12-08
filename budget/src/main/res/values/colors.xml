@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- الألوان العامة (الوضع النهاري)، ونظيرها الليلي في values-night -->
+    <color name="bar">#1E2A3E</color>
+    <color name="primary">#2F74D0</color>
+    <color name="primary_dark">#1E2A3E</color>
+    <color name="primary_soft">#E2ECFA</color>
+    <color name="accent">#F2A33A</color>
+    <color name="bg">#EDF1F6</color>
+    <color name="card">#FFFFFF</color>
+    <color name="field">#F2F5F9</color>
+    <color name="text">#1D2737</color>
+    <color name="muted">#677489</color>
+    <color name="divider">#E3E8EF</color>
+    <color name="ok">#1C9358</color>
+    <color name="warn">#B8730B</color>
+    <color name="bad">#D04040</color>
+    <color name="chip_ot">#DDF5E7</color>
+    <color name="chip_short">#FBE3E3</color>
+    <color name="setup_bg">#FFF4E0</color>
+    <color name="on_tile">#FFFFFF</color>
+    <color name="on_tile_soft">#DDFFFFFF</color>
+    <color name="icon_halo">#33FFFFFF</color>
+
+    <!-- ألوان المربعات -->
+    <color name="t_green">#2FA36B</color>
+    <color name="t_orange">#EB8A3A</color>
+    <color name="t_blue">#3B82D6</color>
+    <color name="t_purple">#8B5CD6</color>
+    <color name="t_red">#DE5454</color>
+    <color name="t_amber">#DB9A16</color>
+    <color name="t_teal">#17A398</color>
+    <color name="t_indigo">#5865E0</color>
+    <color name="t_slate">#5D6B82</color>
+
+    <!-- ثابت في الوضعين -->
+    <color name="launcher_bg">#17A398</color>
+</resources>
