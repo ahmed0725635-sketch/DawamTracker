@@ -124,17 +124,23 @@ public class ReportsActivity extends BaseActivity {
             vals[i] = (float) cats.get(i).spent;
             colors[i] = getColor(Icons.color(cats.get(i).category.color));
         }
-        Charts.Donut donut = new Charts.Donut(this, vals, colors, Money.fmt(b.spent), "مجموع المصاريف");
+        Charts.Donut donut = new Charts.Donut(this, vals, colors, Money.fmt(b.spent - b.adjusted), "مجموع المصاريف");
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, ui.dp(200));
         lp.topMargin = ui.dp(12);
         lp.bottomMargin = ui.dp(6);
         c.addView(donut, lp);
+        double catTotal = 0;
+        for (Budget.CatState s : cats) catTotal += s.spent;
         for (Budget.CatState s : cats) {
-            String sub = Math.round(s.spent / b.spent * 100) + "% • " + Ar.ops(s.count);
+            String sub = Math.round(s.spent / catTotal * 100) + "% • " + Ar.ops(s.count);
             if (s.budget() > 0) sub += " • الميزانية " + Money.fmt(s.budget());
             ui.listRow(c, Icons.icon(s.category.icon), Icons.color(s.category.color), s.category.name, sub,
                     Money.fmt(s.spent), getColor(s.level(Store.get(this).settings.alertPercent) == 2 ? R.color.bad
                             : R.color.text), null);
+        }
+        if (b.adjusted > 0) {
+            ui.hint(c, "إضافة إلى ذلك تسوية مع رصيد البنك: " + Money.sar(b.adjusted)
+                    + " (مصاريف سابقة غير مسجلة، لا تدخل في ميزانيات الفئات).");
         }
     }
 

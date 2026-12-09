@@ -530,6 +530,13 @@ public class BudgetTest {
         assertEquals(Txn.ADJUST, t.source);
         assertEquals(2300, t.amount, E);
         assertNull(d.adjustTo(expected - 2300, today));
+        // التسوية لا تدخل في ميزانية «أخرى» ولا في «صرفت اليوم»
+        d.category(Category.OTHER).budget = 700;
+        b = d.budget(d.cycle(today));
+        assertEquals(2300, b.spent, E);
+        assertEquals(2300, b.adjusted, E);
+        assertEquals(0, b.categories.get(Category.OTHER).spent, E);
+        assertEquals(0, Budget.spentOn(d.txns, today), E);
     }
 
     @Test

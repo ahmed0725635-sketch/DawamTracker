@@ -215,7 +215,7 @@ public class MainActivity extends BaseActivity {
     private void categories(LinearLayout col, Data d, Budget b) {
         List<Budget.CatState> list = b.byCategorySorted();
         for (Budget.CatState s : b.categories.values()) if (s.spent == 0 && s.budget() > 0) list.add(s);
-        if (list.isEmpty()) return;
+        if (list.isEmpty() && b.adjusted <= 0) return;
         LinearLayout c = ui.section(col, "الصرف حسب الفئة", R.drawable.ic_pie, R.color.t_purple, "الميزانيات",
                 v -> startActivity(new Intent(this, SettingsActivity.class)
                         .putExtra(SettingsActivity.EXTRA_SECTION, "categories")));
@@ -235,6 +235,11 @@ public class MainActivity extends BaseActivity {
                 lp.height = ui.dp(7);
             }
             row.setPadding(0, ui.dp(7), 0, ui.dp(7));
+        }
+        if (b.adjusted > 0) {
+            ui.listRow(c, R.drawable.ic_tune, R.color.t_slate, "تسوية مع رصيد البنك",
+                    "مصاريف سابقة غير مسجلة • خارج ميزانيات الفئات", Money.fmt(b.adjusted), getColor(R.color.text), null)
+                    .setPadding(0, ui.dp(7), 0, ui.dp(7));
         }
     }
 
