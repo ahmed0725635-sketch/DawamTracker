@@ -5,6 +5,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 
+import java.time.LocalDate;
+
 /**
  * يستقبل نص رسالة البنك أو إشعاره من تطبيق أتمتة مثل MacroDroid ويسجّل المصروف تلقائياً.
  * لا يحتاج «ميزانيتي» أي صلاحية حساسة: MacroDroid هو من يقرأ الرسائل.
@@ -17,7 +19,7 @@ public class BankTextReceiver extends BroadcastReceiver {
 
     /** نتيجة آخر نص وصل (تُعرض في الإعدادات) */
     public static final int S_ADDED = 0, S_LINKED = 1, S_DUPLICATE = 2, S_NOT_SPEND = 3, S_UNREAD = 4,
-            S_DISABLED = 5, S_REJECTED = 6;
+            S_DISABLED = 5, S_REJECTED = 6, S_SALARY = 7, S_REFUND = 8;
 
     @Override
     public void onReceive(Context c, Intent i) {
@@ -63,6 +65,23 @@ public class BankTextReceiver extends BroadcastReceiver {
 
     /** @return الحركة المسجلة أو null إن لم تُسجَّل حركة جديدة */
     static Txn handle(Context c, String text) {
+        double salary = SmsParser.salary(text);
+        if (salary > 0) {
+            salary(c, salary);
+            return null;
+        }
+        SmsParser.Result refund = SmsParser.refund(text);
+        if (refund != null) {
+            Data d = Store.get(c);
+            Txn t = d.captureRefund(refund, SmsParser.key(text), System.currentTimeMillis());
+            if (t == null) {
+                status(c, S_DUPLICATE, Money.fmt(refund.amount));
+            } else {
+                status(c, S_REFUND, Money.fmt(t.amount) + " • " + t.note);
+                Notifier.refund(c, t);
+            }
+            return null;
+        }
         SmsParser.Result r = SmsParser.parse(text);
         if (r == null) {
             if (SmsParser.looksFinancial(text)) {
@@ -94,6 +113,18 @@ public class BankTextReceiver extends BroadcastReceiver {
         }
     }
 
+    /** نزل الراتب: تبدأ الدورة الجديدة اليوم إن نزل مبكراً، ويصل إشعار خطة الادخار فوراً */
+    private static void salary(Context c, double amount) {
+        Data d = Store.get(c);
+        LocalDate today = LocalDate.now();
+        java.time.YearMonth m = d.salaryArrived(amount, today);
+        status(c, S_SALARY, Money.fmt(amount));
+        if (m == null) return;
+        Store.save(c);
+        Cycle cy = d.cycle(m);
+        if (cy.contains(today)) ActionReceiver.newCycle(c, d, cy);
+    }
+
     /** وصف نتيجة آخر نص للإعدادات */
     static String statusText(int st) {
         switch (st) {
@@ -104,6 +135,8 @@ public class BankTextReceiver extends BroadcastReceiver {
             case S_UNREAD: return "لم أتعرف عليها، أرسلت لك إشعاراً لإضافتها";
             case S_DISABLED: return "وصلت لكن الاستقبال متوقف، فعّل المفتاح أدناه";
             case S_REJECTED: return "رُفضت: رمز الأمان غير موجود أو غير صحيح";
+            case S_SALARY: return "إيداع الراتب، بدأت الدورة الجديدة";
+            case S_REFUND: return "مبلغ مسترد، خُصم من مصروف المتجر";
             default: return "";
         }
     }

@@ -24,7 +24,7 @@ public final class Insights {
     /** مصروف يومي اختياري (ليس التزاماً ولا تسوية ولا سحباً من الصراف) */
     static boolean discretionary(Txn t) {
         return t.type == Txn.EXPENSE && t.source != Txn.COMMITMENT && t.source != Txn.ADJUST
-                && t.source != Txn.DEBT && t.category != Category.CASH;
+                && t.source != Txn.DEBT && t.category != Category.CASH && t.goal == 0;
     }
 
     public static List<Merchant> topMerchants(Data d, Cycle c, int n) {

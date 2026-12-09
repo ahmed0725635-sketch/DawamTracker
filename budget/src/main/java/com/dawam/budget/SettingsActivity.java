@@ -24,6 +24,8 @@ import java.util.Locale;
 /** الإعدادات: الراتب، الأوفر تايم، الفئات والميزانيات، رسائل البنك، التنبيهات، والنسخ الاحتياطي */
 public class SettingsActivity extends BaseActivity {
     static final String EXTRA_SECTION = "section";
+    /** من إشعار التذكير الشهري: يفتح مشاركة ملف النسخة الاحتياطية مباشرة */
+    static final String EXTRA_SHARE_BACKUP = "share_backup";
     static final int REQ_RESTORE = 32, REQ_NOTIF = 33;
     /** خيارات تأخير الأوفر تايم بالترتيب المعروض */
     static final int[] DELAYS = {2, 1, 3, 0};
@@ -35,7 +37,7 @@ public class SettingsActivity extends BaseActivity {
 
     private Ui ui;
     private EditText salary, payday;
-    private Switch otAuto, sms, daily, alerts, requireKey, planRem, summary;
+    private Switch otAuto, sms, daily, alerts, requireKey, planRem, summary, dayAlert, surplus, backupRem;
     private EditText gold;
     private RadioGroup delay, percent;
     private final int[] reminder = new int[1];
@@ -46,6 +48,9 @@ public class SettingsActivity extends BaseActivity {
         setTitle("الإعدادات");
         ui = new Ui(this);
         render();
+        if (b == null && getIntent().getBooleanExtra(EXTRA_SHARE_BACKUP, false)) {
+            getWindow().getDecorView().post(this::shareBackup);
+        }
         String section = getIntent().getStringExtra(EXTRA_SECTION);
         if (section != null) {
             View target = getWindow().getDecorView().findViewWithTag(section);
@@ -160,6 +165,9 @@ public class SettingsActivity extends BaseActivity {
         percent = ui.segments(al, new String[]{"70%", "80%", "90%"}, s.alertPercent <= 70 ? 0 : s.alertPercent >= 90 ? 2 : 1);
         planRem = ui.toggle(al, "خطة الادخار يوم الراتب (مع زر إيداع)", s.planReminder);
         summary = ui.toggle(al, "ملخص الدورة المنتهية يوم الراتب", s.cycleSummary);
+        dayAlert = ui.toggle(al, "تنبيه عند تجاوز المسموح اليوم", s.dailyAlert);
+        surplus = ui.toggle(al, "اقتراح إيداع الفائض قبل الراتب بيوم أو يومين", s.surplusPrompt);
+        backupRem = ui.toggle(al, "تذكير شهري بحفظ نسخة خارج الجوال", s.backupReminder);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             ui.secondary(al, "السماح بالإشعارات", v -> requestPermissions(
@@ -214,7 +222,8 @@ public class SettingsActivity extends BaseActivity {
         android.widget.TextView path = ui.body(bk, "Download/Mizanyati/" + Files.BACKUP_NAME);
         path.setTextDirection(View.TEXT_DIRECTION_LTR);
         path.setTextColor(getColor(R.color.primary));
-        ui.hint(bk, "عند تغيير الجوال انسخ الملف ثم استعده من هنا.");
+        ui.hint(bk, "عند تغيير الجوال انسخ الملف ثم استعده من هنا. احفظ نسخة خارج الجوال (Drive أو بريدك) كل شهر.");
+        ui.secondary(bk, "إرسال النسخة إلى Drive أو واتساب", v -> shareBackup());
         ui.secondary(bk, "استعادة نسخة احتياطية", v -> {
             Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
             try {
@@ -227,6 +236,16 @@ public class SettingsActivity extends BaseActivity {
         ui.primary(col, "حفظ الإعدادات", v -> {
             if (save(true)) finish();
         });
+    }
+
+    private void shareBackup() {
+        Data d = Store.get(this);
+        android.net.Uri uri = Files.write(this, Files.BACKUP_NAME, "application/json",
+                d.toJsonString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        d.settings.backupRemindedAt = LocalDate.now();
+        Store.save(this);
+        Notifier.cancel(this, Notifier.ID_BACKUP);
+        Files.share(this, uri, "application/json", "نسخة ميزانيتي " + LocalDate.now());
     }
 
     static String hhmm(int m) {
@@ -268,6 +287,9 @@ public class SettingsActivity extends BaseActivity {
         s.requireKey = requireKey.isChecked();
         s.planReminder = planRem.isChecked();
         s.cycleSummary = summary.isChecked();
+        s.dailyAlert = dayAlert.isChecked();
+        s.surplusPrompt = surplus.isChecked();
+        s.backupReminder = backupRem.isChecked();
         double g = Ui.read(gold, 0);
         if (Math.abs(g - s.goldGram) > 0.004) {
             s.goldGram = Math.max(0, g);

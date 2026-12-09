@@ -25,6 +25,10 @@ public class ActionReceiver extends BroadcastReceiver {
     static final String A_PLAN = "com.dawam.budget.DEPOSIT_PLAN";
     /** رسالة بنك رُبطت خطأً بالتزام أو إيداع بنفس المبلغ: تُسجَّل مصروفاً مستقلاً */
     static final String A_UNLINK = "com.dawam.budget.UNLINK";
+    static final String A_SETCAT = "com.dawam.budget.SET_CATEGORY";
+    static final String A_SURPLUS = "com.dawam.budget.DEPOSIT_SURPLUS";
+    static final String A_FAV = "com.dawam.budget.ADD_FAVORITE";
+    static final String X_FAV = "fav";
     static final String X_LINKED = "linked", X_AMOUNT = "amount", X_NOTE = "note", X_CATEGORY = "category",
             X_TIME = "time";
     static final int MORNING_MINUTE = 9 * 60;
@@ -58,6 +62,43 @@ public class ActionReceiver extends BroadcastReceiver {
                 Notifier.cancel(c, Notifier.ID_PAYDAY);
                 break;
             }
+            case A_SETCAT: {
+                Data d = Store.get(c);
+                Txn t = d.txn(i.getLongExtra(AddActivity.EXTRA_ID, 0));
+                if (t != null) {
+                    d.recategorize(t, i.getLongExtra(X_CATEGORY, Category.OTHER));
+                    Store.save(c);
+                    Toast.makeText(c, "صارت «" + d.category(t.category).name + "»، وسيتذكرها التطبيق لهذا المتجر",
+                            Toast.LENGTH_SHORT).show();
+                    Notifier.cancelTxn(c, t.id);
+                    Alerts.afterExpense(c, t);
+                }
+                break;
+            }
+            case A_SURPLUS: {
+                Data d = Store.get(c);
+                Goal g = d.surplusGoal();
+                double a = Math.min(i.getDoubleExtra(X_AMOUNT, 0), Math.max(0, d.surplus(LocalDate.now())));
+                if (g != null && a > 0) {
+                    d.deposit(g, a, LocalDate.now());
+                    Store.save(c);
+                    Toast.makeText(c, "أُودع " + Money.sar(a) + " في «" + g.name + "»", Toast.LENGTH_LONG).show();
+                }
+                Notifier.cancel(c, Notifier.ID_SURPLUS);
+                break;
+            }
+            case A_FAV: {
+                Data d = Store.get(c);
+                int k = i.getIntExtra(X_FAV, -1);
+                if (k >= 0 && k < d.favorites.size()) {
+                    Txn t = d.addFavorite(d.favorites.get(k), System.currentTimeMillis());
+                    Store.save(c);
+                    Budget b = Alerts.afterExpense(c, t);
+                    Toast.makeText(c, "سُجّل " + t.note + " " + Money.sar(t.amount) + " • المسموح اليوم "
+                            + Money.sar(b.leftToday(d.txns, LocalDate.now())), Toast.LENGTH_LONG).show();
+                }
+                break;
+            }
             case A_UNLINK: {
                 Data d = Store.get(c);
                 Txn t = d.unlinkSms(i.getLongExtra(X_LINKED, 0), i.getDoubleExtra(X_AMOUNT, 0),
@@ -88,12 +129,27 @@ public class ActionReceiver extends BroadcastReceiver {
             Notifier.dues(c, "تم خصم التزامات اليوم", paid);
         }
         Budget b = d.budget(d.cycle(today));
-        if (today.equals(b.cycle.start)) {
-            Notifier.payday(c, b);
-            Cycle prev = b.cycle.prev(d.settings.payday);
-            if (d.settings.cycleSummary && !d.txnsIn(prev).isEmpty()) {
-                Notifier.summary(c, "ملخص " + prev.label(), Insights.summary(d, prev));
+        if (today.equals(b.cycle.start)) newCycle(c, d, b.cycle);
+        // فائض قبل الراتب بيوم أو يومين
+        if (d.settings.surplusPrompt && !b.cycle.month.equals(d.settings.surplusNotified)) {
+            double s = d.surplus(today);
+            Goal g = d.surplusGoal();
+            if (s > 0 && g != null) {
+                d.settings.surplusNotified = b.cycle.month;
+                Store.save(c);
+                Notifier.surplus(c, s, g, b.cycle.daysLeft(today));
             }
+        }
+        // تذكير شهري بالنسخ الاحتياطي خارج الجوال
+        LocalDate lastBackup = d.settings.backupRemindedAt;
+        if (d.settings.backupReminder && (lastBackup == null || !today.isBefore(lastBackup.plusDays(30)))) {
+            if (lastBackup == null) {
+                d.settings.backupRemindedAt = today.minusDays(23); // أول تذكير بعد أسبوع من التثبيت
+            } else {
+                d.settings.backupRemindedAt = today;
+                Notifier.backup(c);
+            }
+            Store.save(c);
         }
         // الزكاة: تنبيه عند حولان الحول، مرة كل أسبوع حتى يُسجَّل الدفع
         LocalDate hawl = d.settings.zakatStart;
@@ -109,6 +165,18 @@ public class ActionReceiver extends BroadcastReceiver {
         if (!soon.isEmpty()) Notifier.dues(c, "التزامات تُستحق غداً", soon);
     }
 
+    /** بداية دورة جديدة (يوم الراتب أو نزوله مبكراً): إشعار الخطة وملخص الدورة السابقة، مرة واحدة */
+    static void newCycle(Context c, Data d, Cycle cy) {
+        if (cy.month.equals(d.settings.paydayNotified)) return;
+        d.settings.paydayNotified = cy.month;
+        Store.save(c);
+        Notifier.payday(c, d.budget(cy));
+        Cycle prev = cy.prev(d.settings.payday);
+        if (d.settings.cycleSummary && !d.txnsIn(prev).isEmpty()) {
+            Notifier.summary(c, "ملخص " + prev.label(), Insights.summary(d, prev));
+        }
+    }
+
     private static boolean remindZakat(Context c, Data d, LocalDate today) {
         LocalDate last = d.settings.zakatNotified;
         if (last != null && today.isBefore(last.plusDays(7))) return false;
@@ -122,7 +190,7 @@ public class ActionReceiver extends BroadcastReceiver {
         if (!d.settings.setupDone || !d.settings.dailyReminder) return;
         LocalDate today = LocalDate.now();
         Budget b = d.budget(d.cycle(today));
-        Notifier.daily(c, Budget.spentOn(d.txns, today), b.dailyAllowance(today));
+        Notifier.daily(c, Budget.spentOn(d.txns, today), b.dayBudget(d.txns, today));
     }
 
     /** جدولة المنبهين القادمين (غير دقيقة التوقيت لتوفير البطارية) */

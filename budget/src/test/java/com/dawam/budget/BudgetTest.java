@@ -615,4 +615,159 @@ public class BudgetTest {
         Data r = Data.fromJson(d.toJsonString());
         assertEquals(Category.CASH, r.category(Category.CASH).id);
     }
+
+    /* ---------------- الراتب المبكر، الاسترداد، الدفع من هدف، التقسيم، المسموح ---------------- */
+
+    @Test
+    public void earlySalaryStartsTheNewCycle() {
+        Data d = salaryData();
+        assertEquals(YearMonth.of(2026, 11), d.cycle(LocalDate.of(2026, 12, 10)).month);
+        // نزل الراتب يوم 10 بدلاً من 13 وبمبلغ مختلف
+        assertEquals(YearMonth.of(2026, 12), d.salaryArrived(10250, LocalDate.of(2026, 12, 10)));
+        Cycle dec = d.cycle(LocalDate.of(2026, 12, 10));
+        assertEquals(YearMonth.of(2026, 12), dec.month);
+        assertEquals(LocalDate.of(2026, 12, 10), dec.start);
+        assertEquals(LocalDate.of(2027, 1, 12), dec.end);
+        Cycle nov = d.cycle(YearMonth.of(2026, 11));
+        assertEquals(LocalDate.of(2026, 12, 9), nov.end);
+        assertEquals(nov, dec.prev(13));
+        assertEquals(10250, d.budget(dec).salary, E);
+        // راتب في موعده لا يغيّر شيئاً، وبعيداً عن الموعد يُتجاهل
+        assertEquals(YearMonth.of(2027, 1), d.salaryArrived(10000, LocalDate.of(2027, 1, 13)));
+        assertEquals(LocalDate.of(2027, 1, 13), d.cycle(YearMonth.of(2027, 1)).start);
+        assertEquals(10000, d.budget(d.cycle(YearMonth.of(2027, 1))).salary, E);
+        assertNull(d.salaryArrived(10000, LocalDate.of(2027, 1, 28)));
+        Data r = roundTrip(d);
+        assertEquals(LocalDate.of(2026, 12, 10), r.cycle(YearMonth.of(2026, 12)).start);
+        assertEquals(10250, r.budget(r.cycle(YearMonth.of(2026, 12))).salary, E);
+    }
+
+    private static Data roundTrip(Data d) {
+        try {
+            return Data.fromJson(d.toJsonString());
+        } catch (org.json.JSONException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    public void refundReducesMerchantSpending() {
+        Data d = salaryData();
+        d.capture(sms(300, "AMAZON SA"), "p1", at(2026, 12, 15, 10));
+        assertEquals(Category.SHOPPING, d.txns.get(0).category);
+        SmsParser.Result r = SmsParser.refund("استرداد\nمبلغ: SAR 120\nلدى: AMAZON SA");
+        Txn t = d.captureRefund(r, "p2", at(2026, 12, 18, 10));
+        assertNotNull(t);
+        assertNull(d.captureRefund(r, "p2", at(2026, 12, 18, 10)));
+        assertEquals(Txn.REFUND, t.source);
+        Budget b = d.budget(d.cycle(LocalDate.of(2026, 12, 18)));
+        assertEquals(180, b.spent, E);
+        assertEquals(180, b.categories.get(Category.SHOPPING).spent, E);
+        assertEquals(0, b.extraIncome, E);
+    }
+
+    @Test
+    public void expensePaidFromGoalIsOutsideMonthlyBudget() {
+        Data d = salaryData();
+        Goal w = new Goal();
+        w.id = 200;
+        w.name = "العرس";
+        w.target = 20000;
+        w.initial = 5000;
+        Goal.Item hall = new Goal.Item();
+        hall.name = "القاعة";
+        hall.estimate = 6000;
+        w.items.add(hall);
+        d.goals.add(w);
+        Txn t = new Txn(2000, Txn.EXPENSE, Category.OTHER, "عربون القاعة", at(2026, 12, 20, 12));
+        t.goal = w.id;
+        t.item = "القاعة";
+        d.add(t);
+        d.payItem(t, t.amount);
+        assertEquals(3000, d.savedIn(w), E);
+        assertEquals(2000, hall.paid, E);
+        Budget b = d.budget(d.cycle(LocalDate.of(2026, 12, 20)));
+        assertEquals(0, b.spent, E);
+        assertEquals(2000, b.fromGoals, E);
+        assertEquals(10000, b.remaining(), E);
+        d.removeTxn(t.id);
+        assertEquals(0, hall.paid, E);
+        assertEquals(5000, d.savedIn(w), E);
+    }
+
+    @Test
+    public void splitExpense() {
+        Data d = salaryData();
+        Txn t = d.add(new Txn(400, Txn.EXPENSE, Category.GROCERY, "CARREFOUR", at(2026, 12, 20, 18)));
+        Txn part = d.split(t, 120, Category.HOME);
+        assertNotNull(part);
+        assertNull(d.split(t, 280, Category.HOME));
+        Budget b = d.budget(d.cycle(LocalDate.of(2026, 12, 20)));
+        assertEquals(400, b.spent, E);
+        assertEquals(280, b.categories.get(Category.GROCERY).spent, E);
+        assertEquals(120, b.categories.get(Category.HOME).spent, E);
+    }
+
+    @Test
+    public void dayAndWeekAllowance() {
+        Data d = salaryData();
+        Commitment car = new Commitment();
+        car.id = 300;
+        car.amount = 1500;
+        car.day = 20;
+        d.commitments.add(car);
+        LocalDate day = LocalDate.of(2026, 12, 20); // الأحد
+        d.autoPayDue(day);
+        Txn food = new Txn(100, Txn.EXPENSE, Category.FOOD, "غداء", at(2026, 12, 20, 13));
+        d.add(food);
+        Budget b = d.budget(d.cycle(day));
+        // الالتزام محجوز من أول الدورة: لا يُحسب في «صرفت اليوم»
+        assertEquals(100, Budget.spentOn(d.txns, day), E);
+        int left = b.cycle.daysLeft(day); // 24 يوماً حتى 12 يناير
+        assertEquals((8500 - 100 + 100) / (double) left, b.dayBudget(d.txns, day), E);
+        assertEquals(8500.0 / left - 100, b.leftToday(d.txns, day), E);
+        double[] wk = b.week(d.txns, day);
+        assertEquals(100, wk[1], E);
+        // الأسبوع من السبت 19 إلى الجمعة 25 = 7 أيام
+        assertEquals(8500.0 / b.cycle.daysLeft(LocalDate.of(2026, 12, 19)) * 7, wk[0], E);
+    }
+
+    @Test
+    public void surplusBeforePayday() {
+        Data d = salaryData();
+        d.add(new Txn(9000, Txn.EXPENSE, Category.OTHER, "x", at(2026, 12, 20, 9)));
+        assertEquals(0, d.surplus(LocalDate.of(2026, 12, 20)), E);
+        Goal e = new Goal();
+        e.id = 400;
+        e.target = 17000;
+        d.goals.add(e);
+        d.settings.overtimeGoal = e.id;
+        // يوم 11 يناير: باقي يومان، المتبقي 1000، ويبقى مسموح اليوم 500
+        assertEquals(500, d.surplus(LocalDate.of(2027, 1, 11)), E);
+        assertEquals(e, d.surplusGoal());
+    }
+
+    @Test
+    public void favoritesAndQuickCategories() {
+        Data d = salaryData();
+        Data.Favorite f = new Data.Favorite();
+        f.name = "قهوة";
+        f.amount = 15;
+        f.category = Category.FOOD;
+        d.favorites.add(f);
+        Txn t = d.addFavorite(f, at(2026, 12, 20, 8));
+        assertEquals(15, t.amount, E);
+        assertEquals(Category.FOOD, t.category);
+        Data r = roundTrip(d);
+        assertEquals("قهوة 15", r.favorites.get(0).label());
+        for (int i = 0; i < 3; i++) d.add(new Txn(50, Txn.EXPENSE, Category.FUEL, "SASCO", at(2026, 12, 21, 8 + i)));
+        java.util.List<Long> top = d.topCategories(2, Category.GROCERY);
+        assertEquals(2, top.size());
+        assertEquals(Long.valueOf(Category.FUEL), top.get(0));
+        assertFalse(top.contains(Category.GROCERY));
+        Txn s = d.add(new Txn(18, Txn.EXPENSE, Category.GROCERY, "SASCO Dirab", at(2026, 12, 22, 8)));
+        s.source = Txn.SMS;
+        d.recategorize(s, Category.FUEL);
+        assertEquals(Long.valueOf(Category.FUEL), d.merchantCats.get(Data.merchantKey("SASCO Dirab")));
+    }
 }
