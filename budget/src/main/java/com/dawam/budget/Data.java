@@ -29,7 +29,40 @@ public final class Data {
     public final Map<String, Long> merchantCats = new HashMap<>();
     /** اشتراكات مقترحة رفضها المستخدم */
     public final List<String> dismissedSubs = new ArrayList<>();
+    /** يوم نزول الراتب فعلاً لكل شهر (إن نزل قبل موعده تبدأ الدورة منه) */
+    public final Map<YearMonth, LocalDate> salaryDates = new HashMap<>();
+    /** مبلغ الراتب الفعلي من رسالة البنك لكل شهر (إن اختلف عن المسجل) */
+    public final Map<YearMonth, Double> salaryPaid = new HashMap<>();
+    /** مصاريف مفضلة تُسجَّل بضغطة */
+    public final List<Favorite> favorites = new ArrayList<>();
     private long lastId;
+
+    {
+        Cycle.earlyStarts = salaryDates;
+    }
+
+    /** مصروف متكرر يُسجَّل بضغطة (من شاشة الإضافة أو الأداة) */
+    public static final class Favorite {
+        public String name = "";
+        public double amount;
+        public long category = Category.OTHER;
+
+        public JSONObject toJson() throws JSONException {
+            return new JSONObject().put("name", name).put("amount", amount).put("category", category);
+        }
+
+        static Favorite fromJson(JSONObject o) {
+            Favorite f = new Favorite();
+            f.name = o.optString("name", "");
+            f.amount = o.optDouble("amount", 0);
+            f.category = o.optLong("category", Category.OTHER);
+            return f;
+        }
+
+        public String label() {
+            return name + " " + Money.fmt(amount);
+        }
+    }
 
     public static Data fresh() {
         Data d = new Data();
@@ -64,8 +97,11 @@ public final class Data {
     }
 
     public Budget budget(Cycle c) {
-        return Budget.compute(settings, c, txns, commitments, visibleCategories(),
+        Budget b = Budget.compute(settings, c, txns, commitments, visibleCategories(),
                 overtimeOf(settings.overtimeWorkMonth(c.month)));
+        Double paid = salaryPaid.get(c.month);
+        if (paid != null && paid > 0) b.salary = paid;
+        return b;
     }
 
     public List<Txn> txnsIn(Cycle c) {
@@ -111,6 +147,10 @@ public final class Data {
     public double savedIn(Goal g) {
         double s = g.initial;
         for (Txn t : txns) {
+            if (t.type == Txn.EXPENSE && t.goal == g.id) {
+                s -= t.amount;
+                continue;
+            }
             if (t.source != Txn.GOAL || t.ref != g.id) continue;
             if (t.type == Txn.SAVING) s += t.amount;
             else if (t.type == Txn.INCOME) s -= t.amount;
@@ -133,7 +173,135 @@ public final class Data {
     }
 
     public boolean removeTxn(long id) {
-        return txns.removeIf(t -> t.id == id);
+        Txn t = txn(id);
+        if (t != null) payItem(t, -t.amount);
+        return txns.removeIf(x -> x.id == id);
+    }
+
+    /** يحدّث «المدفوع» في بند الهدف عند الدفع من مدخراته */
+    void payItem(Txn t, double amount) {
+        if (t.goal == 0 || t.item.isEmpty()) return;
+        for (Goal g : goals) {
+            if (g.id != t.goal) continue;
+            for (Goal.Item it : g.items) {
+                if (it.name.equals(t.item)) {
+                    it.paid = Math.max(0, it.paid + amount);
+                    return;
+                }
+            }
+        }
+    }
+
+    /* ------------------------- الراتب والاسترداد من رسائل البنك ------------------------- */
+
+    /**
+     * نزل الراتب (من رسالة البنك): إن نزل قبل موعده بـ 10 أيام أو أقل تبدأ دورته من اليوم.
+     *
+     * @return شهر الراتب الذي نزل، أو null إن لم يكن قريباً من موعد الراتب
+     */
+    public YearMonth salaryArrived(double amount, LocalDate day) {
+        YearMonth m = null;
+        for (YearMonth ym : new YearMonth[]{YearMonth.from(day).minusMonths(1), YearMonth.from(day),
+                YearMonth.from(day).plusMonths(1)}) {
+            long diff = java.time.temporal.ChronoUnit.DAYS.between(day, Cycle.payday(ym, settings.payday));
+            if (diff >= -5 && diff <= Cycle.MAX_EARLY_DAYS) m = ym;
+        }
+        if (m == null) return null;
+        if (day.isBefore(Cycle.payday(m, settings.payday))) salaryDates.put(m, day);
+        if (amount > 0 && Math.abs(amount - settings.salary) >= 1) salaryPaid.put(m, amount);
+        else salaryPaid.remove(m);
+        while (salaryDates.size() > 24) salaryDates.remove(java.util.Collections.min(salaryDates.keySet()));
+        while (salaryPaid.size() > 24) salaryPaid.remove(java.util.Collections.min(salaryPaid.keySet()));
+        return m;
+    }
+
+    /**
+     * مبلغ مسترد: يُخصم من مصروف نفس المتجر (أو فئته المتوقعة).
+     *
+     * @return الحركة، أو null إن سُجّلت الرسالة من قبل
+     */
+    public Txn captureRefund(SmsParser.Result r, String key, long time) {
+        if (seenSms.contains(key)) return null;
+        markSeen(key);
+        long cat = r.category;
+        String note = r.merchant;
+        String mk = merchantKey(r.merchant);
+        Txn match = null;
+        for (Txn t : txns) {
+            if (t.type != Txn.EXPENSE || mk.length() < 2 || !merchantKey(t.note).equals(mk)) continue;
+            if (time - t.time > 90L * 24 * 3600_000L || t.time > time) continue;
+            if (match == null || t.time > match.time) match = t;
+        }
+        if (match != null) {
+            cat = match.category;
+            note = match.note;
+        } else if (!mk.isEmpty() && merchantCats.containsKey(mk)) {
+            cat = merchantCats.get(mk);
+        }
+        Txn t = new Txn(r.amount, Txn.INCOME, category(cat).id, "استرداد" + (note.isEmpty() ? "" : ": " + note), time);
+        t.source = Txn.REFUND;
+        t.smsKey = key;
+        return add(t);
+    }
+
+    /** يقسم مصروفاً: يُنقص المبلغ من الأصل ويُضاف جزء بفئة أخرى في نفس الوقت */
+    public Txn split(Txn t, double part, long category) {
+        if (t.type != Txn.EXPENSE || part <= 0 || part >= t.amount) return null;
+        t.amount = Math.round((t.amount - part) * 100) / 100.0;
+        Txn n = new Txn(part, Txn.EXPENSE, category, t.note, t.time);
+        n.cash = t.cash;
+        n.goal = t.goal;
+        return add(n);
+    }
+
+    /** يغيّر فئة مصروف ويتذكرها لنفس المتجر */
+    public void recategorize(Txn t, long category) {
+        t.category = category(category).id;
+        if (!t.note.isEmpty() && (t.source == Txn.SMS || t.source == Txn.MANUAL)) learnMerchant(t.note, t.category);
+    }
+
+    /** أكثر الفئات استخداماً في المصاريف (للأزرار السريعة) */
+    public List<Long> topCategories(int n, long except) {
+        Map<Long, Integer> count = new HashMap<>();
+        int seen = 0;
+        for (int i = txns.size() - 1; i >= 0 && seen < 200; i--) {
+            Txn t = txns.get(i);
+            if (t.type != Txn.EXPENSE || t.source == Txn.COMMITMENT || t.source == Txn.ADJUST) continue;
+            seen++;
+            count.merge(t.category, 1, Integer::sum);
+        }
+        for (long c : new long[]{Category.FUEL, Category.GROCERY, Category.FOOD, Category.SHOPPING}) {
+            count.putIfAbsent(c, 0);
+        }
+        List<Long> l = new ArrayList<>();
+        for (Map.Entry<Long, Integer> e : count.entrySet()) {
+            if (e.getKey() != except && e.getKey() != Category.CASH && category(e.getKey()).id == e.getKey()) l.add(e.getKey());
+        }
+        l.sort((a, b) -> Integer.compare(count.get(b), count.get(a)));
+        return l.size() > n ? new ArrayList<>(l.subList(0, n)) : l;
+    }
+
+    /** يسجّل مصروفاً مفضلاً الآن */
+    public Txn addFavorite(Favorite f, long time) {
+        Txn t = new Txn(f.amount, Txn.EXPENSE, category(f.category).id, f.name, time);
+        return add(t);
+    }
+
+    /* ------------------------- فائض نهاية الدورة ------------------------- */
+
+    /** الهدف الذي يُقترح إيداع الفائض فيه: هدف الأوفر تايم، وإلا أول هدف لم يكتمل */
+    public Goal surplusGoal() {
+        for (Goal g : goals) if (g.id == settings.overtimeGoal) return g;
+        for (Goal g : goals) if (!g.isYearlyFund() && savedIn(g) < g.target) return g;
+        return null;
+    }
+
+    /** الفائض الذي يمكن إيداعه قرب نهاية الدورة (المتبقي ناقص مسموح اليوم) */
+    public double surplus(LocalDate today) {
+        Budget b = budget(cycle(today));
+        if (b.cycle.daysLeft(today) > 2) return 0;
+        double s = b.remaining() - b.dayBudget(txns, today);
+        return s >= 50 ? Math.floor(s) : 0;
     }
 
     /** تسجيل دفع التزام في دورته (مرة واحدة) */
@@ -575,7 +743,7 @@ public final class Data {
         Cycle[] cs = {cur, cur.prev(settings.payday), cur.prev(settings.payday).prev(settings.payday)};
         Map<String, List<Txn>> by = new HashMap<>();
         for (Txn t : txns) {
-            if (t.type != Txn.EXPENSE || t.cash || t.note.isEmpty()) continue;
+            if (t.type != Txn.EXPENSE || t.cash || t.goal != 0 || t.note.isEmpty()) continue;
             if (t.source != Txn.SMS && t.source != Txn.MANUAL) continue;
             if (t.category == Category.CASH || t.category == Category.FUEL || t.category == Category.GROCERY) continue;
             boolean in = false;
@@ -653,6 +821,15 @@ public final class Data {
         a = new JSONArray();
         for (String s : dismissedSubs) a.put(s);
         o.put("dismissedSubs", a);
+        JSONObject sd = new JSONObject();
+        for (Map.Entry<YearMonth, LocalDate> e : salaryDates.entrySet()) sd.put(e.getKey().toString(), e.getValue().toString());
+        o.put("salaryDates", sd);
+        JSONObject sp = new JSONObject();
+        for (Map.Entry<YearMonth, Double> e : salaryPaid.entrySet()) sp.put(e.getKey().toString(), e.getValue());
+        o.put("salaryPaid", sp);
+        a = new JSONArray();
+        for (Favorite f : favorites) a.put(f.toJson());
+        o.put("favorites", a);
         return o;
     }
 
@@ -701,6 +878,25 @@ public final class Data {
         }
         a = o.optJSONArray("dismissedSubs");
         if (a != null) for (int i = 0; i < a.length(); i++) d.dismissedSubs.add(a.optString(i));
+        JSONObject sd = o.optJSONObject("salaryDates");
+        if (sd != null) {
+            for (java.util.Iterator<String> it = sd.keys(); it.hasNext(); ) {
+                String k = it.next();
+                YearMonth m = Commitment.month(k);
+                LocalDate v = Settings.date(sd.optString(k, ""));
+                if (m != null && v != null) d.salaryDates.put(m, v);
+            }
+        }
+        JSONObject sp = o.optJSONObject("salaryPaid");
+        if (sp != null) {
+            for (java.util.Iterator<String> it = sp.keys(); it.hasNext(); ) {
+                String k = it.next();
+                YearMonth m = Commitment.month(k);
+                if (m != null) d.salaryPaid.put(m, sp.optDouble(k, 0));
+            }
+        }
+        a = o.optJSONArray("favorites");
+        if (a != null) for (int i = 0; i < a.length(); i++) d.favorites.add(Favorite.fromJson(a.getJSONObject(i)));
         // فئة «سحب نقدي» أُضيفت لاحقاً
         boolean hasCash = false;
         for (Category c : d.categories) hasCash |= c.id == Category.CASH;

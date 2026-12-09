@@ -73,6 +73,8 @@ public final class Budget {
     public double cashSpent;
     /** تسوية الرصيد مع البنك: تُحسب في المصاريف ولا تدخل في ميزانيات الفئات */
     public double adjusted;
+    /** ما دُفع هذه الدورة من مدخرات الأهداف (خارج ميزانية الشهر) */
+    public double fromGoals;
     public final List<Due> dues = new ArrayList<>();
     public final Map<Long, CatState> categories = new LinkedHashMap<>();
 
@@ -94,18 +96,55 @@ public final class Budget {
         return Math.max(0, remaining()) / cycle.daysLeft(today);
     }
 
+    /** المسموح في بداية اليوم (قبل مصاريف اليوم) */
+    public double dayBudget(Collection<Txn> txns, LocalDate today) {
+        if (today.isAfter(cycle.end)) return 0;
+        double spentToday = spentOn(txns, today) - refundedOn(txns, today);
+        return Math.max(0, remaining() + spentToday) / cycle.daysLeft(today);
+    }
+
+    /** الباقي من مسموح اليوم بعد مصاريف اليوم */
+    public double leftToday(Collection<Txn> txns, LocalDate today) {
+        return Math.max(0, dayBudget(txns, today) - spentOn(txns, today) + refundedOn(txns, today));
+    }
+
+    /** ميزانية الأسبوع (من السبت أو بداية الدورة حتى الجمعة أو نهايتها) وما صُرف منها */
+    public double[] week(Collection<Txn> txns, LocalDate today) {
+        LocalDate from = today.minusDays((today.getDayOfWeek().getValue() + 1) % 7); // السبت
+        if (from.isBefore(cycle.start)) from = cycle.start;
+        LocalDate to = from.plusDays(6 - (from.getDayOfWeek().getValue() + 1) % 7);
+        if (to.isAfter(cycle.end)) to = cycle.end;
+        double spent = 0;
+        for (LocalDate d = from; !d.isAfter(today); d = d.plusDays(1)) spent += spentOn(txns, d) - refundedOn(txns, d);
+        int daysFrom = cycle.daysLeft(from);
+        int days = (int) java.time.temporal.ChronoUnit.DAYS.between(from, to) + 1;
+        double budget = Math.max(0, remaining() + spent) / daysFrom * days;
+        return new double[]{budget, spent};
+    }
+
     /** نسبة ما بقي من الدخل (0..1) */
     public double remainingRatio() {
         double inc = income();
         return inc <= 0 ? 0 : Math.max(0, Math.min(1, remaining() / inc));
     }
 
+    /** مصروف يومي ينقص من المتبقي (ليس التزاماً محجوزاً ولا تسوية ولا من الكاش أو مدخرات هدف) */
+    static boolean counts(Txn t) {
+        return t.type == Txn.EXPENSE && !t.cash && t.goal == 0 && t.source != Txn.ADJUST
+                && t.source != Txn.COMMITMENT;
+    }
+
+    /** المسترد اليوم (يُنقص من مصروف اليوم) */
+    private static double refundedOn(Collection<Txn> txns, LocalDate d) {
+        double s = 0;
+        for (Txn t : txns) if (t.type == Txn.INCOME && t.source == Txn.REFUND && t.date().equals(d)) s += t.amount;
+        return s;
+    }
+
     /** المصروف اليوم */
     public static double spentOn(Collection<Txn> txns, LocalDate d) {
         double s = 0;
-        for (Txn t : txns) {
-            if (t.type == Txn.EXPENSE && !t.cash && t.source != Txn.ADJUST && t.date().equals(d)) s += t.amount;
-        }
+        for (Txn t : txns) if (counts(t) && t.date().equals(d)) s += t.amount;
         return s;
     }
 
@@ -126,12 +165,22 @@ public final class Budget {
             if (!cycle.contains(t.date())) continue;
             switch (t.type) {
                 case Txn.INCOME:
+                    if (t.source == Txn.REFUND) {
+                        CatState rc = b.categories.get(t.category);
+                        if (rc != null) rc.spent = Math.max(0, rc.spent - t.amount);
+                        b.spent -= t.amount;
+                        break;
+                    }
                     b.extraIncome += t.amount;
                     break;
                 case Txn.SAVING:
                     b.saved += t.amount;
                     break;
                 default:
+                    if (t.goal != 0) {
+                        b.fromGoals += t.amount;
+                        break;
+                    }
                     if (t.source == Txn.ADJUST) {
                         b.spent += t.amount;
                         b.adjusted += t.amount;

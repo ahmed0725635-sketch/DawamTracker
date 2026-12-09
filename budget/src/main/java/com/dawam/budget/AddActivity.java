@@ -41,7 +41,12 @@ public class AddActivity extends BaseActivity {
     private final List<View> catTiles = new ArrayList<>();
     private RadioGroup seg;
     private TextView pasteInfo;
-    private android.widget.Switch cashSw;
+    private android.widget.Switch cashSw, favSw;
+    /** الدفع من مدخرات هدف: 0 = من الراتب */
+    private final int[] goalSel = {0};
+    private final int[] itemSel = {0};
+    private final List<Goal> payGoals = new ArrayList<>();
+    private LinearLayout goalBox, itemBox;
     /** بصمة رسالة البنك الملصقة أو المشاركة (لمنع تكرارها) */
     private String smsKey = "";
 
@@ -52,8 +57,10 @@ public class AddActivity extends BaseActivity {
         Data d = Store.get(this);
         long id = getIntent().getLongExtra(EXTRA_ID, 0);
         editing = id != 0 ? d.txn(id) : null;
+        for (Goal g : d.goals) if (!g.isYearlyFund()) payGoals.add(g);
         if (editing != null) {
             type = editing.type == Txn.INCOME ? Txn.INCOME : Txn.EXPENSE;
+            for (int i = 0; i < payGoals.size(); i++) if (payGoals.get(i).id == editing.goal) goalSel[0] = i + 1;
             category = editing.category;
             date[0] = editing.date();
         } else {
@@ -137,10 +144,11 @@ public class AddActivity extends BaseActivity {
     private void build(Data d) {
         LinearLayout col = ui.page();
         boolean locked = editing != null && editing.type == Txn.SAVING;
+        boolean refund = editing != null && editing.source == Txn.REFUND;
 
         LinearLayout top = ui.card(col);
         seg = null;
-        if (!locked) {
+        if (!locked && !refund) {
             seg = ui.segments(top, new String[]{"مصروف", "دخل إضافي"}, type == Txn.INCOME ? 1 : 0);
             ((LinearLayout.LayoutParams) seg.getLayoutParams()).topMargin = 0;
         }
@@ -157,10 +165,12 @@ public class AddActivity extends BaseActivity {
         pasteInfo = ui.hint(top, "");
         pasteInfo.setVisibility(View.GONE);
         if (editing == null) ui.secondary(top, "لصق رسالة البنك", v -> paste());
+        if (editing == null && type == Txn.EXPENSE) favorites(top, d);
 
         catBox = ui.section(col, "الفئة", R.drawable.ic_dots, R.color.t_slate);
         fillCategories(d);
-        catBox.setVisibility(type == Txn.EXPENSE && !locked ? View.VISIBLE : View.GONE);
+        catBox.setVisibility((type == Txn.EXPENSE || refund) && !locked ? View.VISIBLE : View.GONE);
+        if (refund) ui.hint(top, "مبلغ مسترد: يُخصم من مصروف الفئة المختارة.");
         if (seg != null) {
             seg.setOnCheckedChangeListener((g, idx) -> {
                 type = Ui.selectedIndex(g) == 1 ? Txn.INCOME : Txn.EXPENSE;
@@ -168,6 +178,8 @@ public class AddActivity extends BaseActivity {
                 if (type != Txn.EXPENSE) cashSw.setChecked(false);
                 ((View) cashSw.getParent()).setVisibility(type == Txn.EXPENSE
                         && (Store.get(this).cashBalance() > 0 || cashSw.isChecked()) ? View.VISIBLE : View.GONE);
+                if (goalBox != null) goalBox.setVisibility(type == Txn.EXPENSE ? View.VISIBLE : View.GONE);
+                if (favSw != null) ((View) favSw.getParent()).setVisibility(type == Txn.EXPENSE ? View.VISIBLE : View.GONE);
                 setTitle(editing != null ? "تعديل الحركة" : type == Txn.INCOME ? "إضافة دخل" : "إضافة مصروف");
             });
         }
@@ -185,6 +197,26 @@ public class AddActivity extends BaseActivity {
         if (editing != null && editing.source == Txn.SMS) {
             ui.hint(more, "سُجّلت من رسالة البنك. إذا غيّرت الفئة يتذكرها التطبيق لهذا المتجر في المرات القادمة.");
         }
+        if (!payGoals.isEmpty() && !locked && !refund && (editing == null || editing.source != Txn.COMMITMENT)) {
+            goalBox = ui.column(more);
+            String[] names = new String[payGoals.size() + 1];
+            names[0] = "الراتب (ميزانية الشهر)";
+            for (int i = 0; i < payGoals.size(); i++) names[i + 1] = "مدخرات «" + payGoals.get(i).name + "»";
+            ui.choiceRow(goalBox, "دُفع من", names, goalSel, () -> {
+                itemSel[0] = 0;
+                fillItems();
+            });
+            itemBox = ui.column(goalBox);
+            fillItems();
+            goalBox.setVisibility(type == Txn.EXPENSE ? View.VISIBLE : View.GONE);
+        }
+        if (editing == null) {
+            favSw = ui.toggle(more, "احفظه في المفضلة للتسجيل بضغطة", false);
+            ((View) favSw.getParent()).setVisibility(type == Txn.EXPENSE ? View.VISIBLE : View.GONE);
+        }
+        if (editing != null && editing.type == Txn.EXPENSE && editing.source != Txn.COMMITMENT) {
+            ui.secondary(more, "تقسيم على فئة أخرى", v -> split(d));
+        }
 
         ui.primary(col, "حفظ", v -> save());
         if (editing != null) {
@@ -199,6 +231,88 @@ public class AddActivity extends BaseActivity {
                     .setNegativeButton("إلغاء", null)
                     .show());
         }
+    }
+
+    /** أزرار المصاريف المفضلة: الضغط يعبّئ الحقول، والضغط المطوّل يحذف */
+    private void favorites(LinearLayout top, Data d) {
+        if (d.favorites.isEmpty()) return;
+        ui.label(top, "المفضلة").setPadding(0, ui.dp(10), 0, 0);
+        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(this);
+        hs.addView(row);
+        top.addView(hs, Ui.wide());
+        for (int i = 0; i < d.favorites.size(); i++) {
+            Data.Favorite f = d.favorites.get(i);
+            android.widget.Button b = ui.newButton(f.label(), R.style.SecondaryButton);
+            b.setAllCaps(false);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, ui.dp(44));
+            lp.setMarginEnd(ui.dp(8));
+            lp.topMargin = ui.dp(6);
+            row.addView(b, lp);
+            b.setOnClickListener(v -> {
+                amount.setText(Ui.plain(f.amount));
+                amount.setSelection(amount.getText().length());
+                note.setText(f.name);
+                category = d.category(f.category).id;
+                paintCategories(d);
+            });
+            b.setOnLongClickListener(v -> {
+                Form.confirm(this, "حذف «" + f.label() + "» من المفضلة؟", "حذف", () -> {
+                    d.favorites.remove(f);
+                    Store.save(this);
+                    row.removeView(b);
+                });
+                return true;
+            });
+        }
+    }
+
+    /** بنود الهدف المختار للدفع منه */
+    private void fillItems() {
+        if (itemBox == null) return;
+        itemBox.removeAllViews();
+        if (goalSel[0] == 0) return;
+        Goal g = payGoals.get(goalSel[0] - 1);
+        Data d = Store.get(this);
+        double saved = d.savedIn(g) + (editing != null && editing.goal == g.id ? editing.amount : 0);
+        ui.hint(itemBox, "يُسحب من مدخرات الهدف (فيه " + Money.sar(saved) + ") ولا يُحسب على ميزانية الشهر.");
+        if (g.items.isEmpty()) return;
+        String[] items = new String[g.items.size() + 1];
+        items[0] = "بلا بند";
+        for (int i = 0; i < g.items.size(); i++) {
+            items[i + 1] = g.items.get(i).name;
+            if (editing != null && editing.goal == g.id && g.items.get(i).name.equals(editing.item)) itemSel[0] = i + 1;
+        }
+        ui.choiceRow(itemBox, "البند", items, itemSel, null);
+    }
+
+    /** تقسيم المصروف: جزء منه بفئة أخرى */
+    private void split(Data d) {
+        Form f = new Form(this, "تقسيم " + Money.sar(editing.amount));
+        f.ui.label(f.body, "مبلغ الجزء الآخر (ريال)");
+        EditText part = f.ui.money(f.body, 0);
+        List<Category> cats = d.visibleCategories();
+        String[] names = new String[cats.size()];
+        int[] sel = {0};
+        for (int i = 0; i < cats.size(); i++) {
+            names[i] = cats.get(i).name;
+            if (cats.get(i).id == Category.HOME) sel[0] = i;
+        }
+        f.ui.choiceRow(f.body, "فئته", names, sel, null);
+        f.ui.hint(f.body, "مثال: فاتورة كارفور 400، منها 120 مستلزمات بيت. يبقى الباقي بالفئة الحالية.");
+        f.show("تقسيم", () -> {
+            double v = Ui.read(part, -1);
+            if (v <= 0 || v >= editing.amount) {
+                part.setError("أقل من " + Money.fmt(editing.amount));
+                return false;
+            }
+            d.split(editing, Math.round(v * 100) / 100.0, cats.get(sel[0]).id);
+            Store.save(this);
+            Toast.makeText(this, "قُسّم المصروف", Toast.LENGTH_SHORT).show();
+            finish();
+            return true;
+        });
     }
 
     /** مربعات الفئات: 4 في كل صف، والمختار بلونه الكامل وعلامة صح */
@@ -281,29 +395,44 @@ public class AddActivity extends BaseActivity {
         Data d = Store.get(this);
         Txn t = editing != null ? editing : new Txn();
         boolean isNew = editing == null;
+        if (!isNew) d.payItem(t, -t.amount);
         t.amount = Math.round(v * 100) / 100.0;
-        if (t.type != Txn.SAVING) t.type = type;
-        if (t.type == Txn.EXPENSE) t.category = category;
+        boolean refund = t.source == Txn.REFUND;
+        if (t.type != Txn.SAVING && !refund) t.type = type;
+        if (t.type == Txn.EXPENSE || refund) t.category = category;
         else if (t.type == Txn.INCOME) t.category = Category.INCOME;
+        Goal pg = goalSel[0] > 0 && t.type == Txn.EXPENSE ? payGoals.get(goalSel[0] - 1) : null;
+        t.goal = pg == null ? 0 : pg.id;
+        t.item = pg != null && itemSel[0] > 0 && itemSel[0] <= pg.items.size() ? pg.items.get(itemSel[0] - 1).name : "";
         t.note = note.getText().toString().trim();
         if (isNew || !t.date().equals(date[0])) {
             LocalDateTime when = date[0].equals(LocalDate.now()) ? LocalDateTime.now()
                     : date[0].atTime(isNew ? java.time.LocalTime.NOON : t.dateTime().toLocalTime());
             t.time = Txn.millis(when);
         }
-        t.cash = t.type == Txn.EXPENSE && t.category != Category.CASH && cashSw.isChecked();
+        t.cash = t.type == Txn.EXPENSE && t.goal == 0 && t.category != Category.CASH && cashSw.isChecked();
+        d.payItem(t, t.amount);
+        if (favSw != null && favSw.isChecked() && t.type == Txn.EXPENSE) {
+            Data.Favorite f = new Data.Favorite();
+            f.name = t.note.isEmpty() ? d.category(t.category).name : t.note;
+            f.amount = t.amount;
+            f.category = t.category;
+            d.favorites.add(f);
+            while (d.favorites.size() > 12) d.favorites.remove(0);
+        }
         if (isNew && !smsKey.isEmpty() && t.type == Txn.EXPENSE) {
             t.source = Txn.SMS;
             t.smsKey = smsKey;
             d.markSeen(smsKey);
         }
         if (t.type == Txn.EXPENSE && t.source == Txn.SMS && !t.note.isEmpty()) d.learnMerchant(t.note, t.category);
+        if (!isNew) BudgetWidget.updateAll(this);
         if (isNew) d.add(t);
         Store.save(this);
         Budget b = Alerts.afterExpense(this, t);
         if (isNew && t.type == Txn.EXPENSE && b.cycle.contains(LocalDate.now())) {
             Toast.makeText(this, "المتبقي " + Money.sar(b.remaining()) + " • المسموح اليوم "
-                    + Money.sar(b.dailyAllowance(LocalDate.now())), Toast.LENGTH_LONG).show();
+                    + Money.sar(b.leftToday(d.txns, LocalDate.now())), Toast.LENGTH_LONG).show();
         }
         if (!isNew) Notifier.cancelTxn(this, t.id);
         finish();
