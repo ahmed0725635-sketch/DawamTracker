@@ -29,6 +29,29 @@ public final class Commitment {
     public int members;
     /** الجمعية: ترتيب دوري في الاستلام (1 = أول شهر) */
     public int myTurn;
+    /** التزام سنوي (تجديد الاستمارة، التأمين، رسوم سنوية) يُستحق مرة في السنة */
+    public boolean yearly;
+    /** شهر الاستحقاق للالتزام السنوي (1–12) */
+    public int dueMonth = 1;
+
+    /** هل يُستحق في هذه الدورة؟ السنوي فقط في الدورة التي يقع فيها موعده */
+    public boolean appliesIn(Cycle c) {
+        if (!appliesTo(c.month)) return false;
+        return !yearly || c.dateOfDay(day).getMonthValue() == dueMonth;
+    }
+
+    /** موعد الاستحقاق السنوي القادم (اليوم أو بعده) */
+    public java.time.LocalDate nextYearlyDue(java.time.LocalDate today) {
+        java.time.LocalDate d = Cycle.payday(YearMonth.of(today.getYear(), dueMonth), day);
+        if (d.isBefore(today)) d = Cycle.payday(YearMonth.of(today.getYear() + 1, dueMonth), day);
+        return d;
+    }
+
+    /** المبلغ المتبقي على قسط له آخر شهر (من الشهر m وحتى النهاية) أو -1 إن كان مستمراً */
+    public double remainingTotal(YearMonth m) {
+        int left = monthsLeft(m);
+        return left < 0 || kind == JAMIYA ? -1 : amount * (left + 1);
+    }
 
     /** هل يُستحق هذا الالتزام في دورة راتب الشهر m؟ */
     public boolean appliesTo(YearMonth m) {
@@ -67,7 +90,7 @@ public final class Commitment {
         return new JSONObject().put("id", id).put("name", name).put("amount", amount).put("day", day)
                 .put("category", category).put("active", active).put("remind", remind).put("kind", kind)
                 .put("start", start == null ? "" : start.toString()).put("end", end == null ? "" : end.toString())
-                .put("members", members).put("myTurn", myTurn);
+                .put("members", members).put("myTurn", myTurn).put("yearly", yearly).put("dueMonth", dueMonth);
     }
 
     public static Commitment fromJson(JSONObject o) {
@@ -84,6 +107,8 @@ public final class Commitment {
         c.end = month(o.optString("end", ""));
         c.members = o.optInt("members", 0);
         c.myTurn = o.optInt("myTurn", 0);
+        c.yearly = o.optBoolean("yearly", false);
+        c.dueMonth = Math.max(1, Math.min(12, o.optInt("dueMonth", 1)));
         return c;
     }
 

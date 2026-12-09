@@ -32,6 +32,7 @@ final class Icons {
             case "wallet": return R.drawable.ic_wallet;
             case "goal": return R.drawable.ic_goal;
             case "repeat": return R.drawable.ic_repeat;
+            case "money": return R.drawable.ic_money;
             default: return R.drawable.ic_dots;
         }
     }

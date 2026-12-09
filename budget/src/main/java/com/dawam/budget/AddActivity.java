@@ -24,10 +24,12 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** إضافة أو تعديل حركة بسرعة: المبلغ، ثم الضغط على مربع الفئة، ثم حفظ */
-public class AddActivity extends Activity {
+public class AddActivity extends BaseActivity {
     static final String EXTRA_ID = "id";
     static final String EXTRA_TYPE = "type";
     static final String EXTRA_PASTE = "paste";
+    /** نص رسالة بنك لم يتعرف عليها الاستقبال التلقائي (من الإشعار) */
+    static final String EXTRA_BANK_TEXT = "bank_text";
 
     private Ui ui;
     private Txn editing;
@@ -39,6 +41,7 @@ public class AddActivity extends Activity {
     private final List<View> catTiles = new ArrayList<>();
     private RadioGroup seg;
     private TextView pasteInfo;
+    private android.widget.Switch cashSw;
     /** بصمة رسالة البنك الملصقة أو المشاركة (لمنع تكرارها) */
     private String smsKey = "";
 
@@ -66,6 +69,9 @@ public class AddActivity extends Activity {
             if (shared != null) applyText(shared.toString());
         } else if (editing == null && in.getBooleanExtra(EXTRA_PASTE, false)) {
             amount.post(this::paste);
+        } else if (editing == null && in.getStringExtra(EXTRA_BANK_TEXT) != null) {
+            applyText(in.getStringExtra(EXTRA_BANK_TEXT));
+            Notifier.cancel(this, Notifier.ID_UNREAD);
         }
     }
 
@@ -85,10 +91,20 @@ public class AddActivity extends Activity {
     private void applyText(String text) {
         SmsParser.Result r = SmsParser.parse(text);
         if (r == null) {
-            Toast.makeText(this, "لم أجد عملية صرف في هذا النص", Toast.LENGTH_LONG).show();
-            return;
+            double loose = SmsParser.looseAmount(text);
+            if (loose <= 0 || SmsParser.explain(text) == SmsParser.IGNORED) {
+                Toast.makeText(this, "لم أجد عملية صرف في هذا النص", Toast.LENGTH_LONG).show();
+                return;
+            }
+            // فيه مبلغ لكن نوع العملية غير معروف: نعبّئ المبلغ ويختار المستخدم الفئة
+            r = new SmsParser.Result();
+            r.amount = loose;
+            r.kind = "عملية";
+            r.category = Category.OTHER;
         }
         Data d = Store.get(this);
+        Long learned = r.merchant.isEmpty() ? null : d.merchantCats.get(Data.merchantKey(r.merchant));
+        if (learned != null) r.category = learned;
         type = Txn.EXPENSE;
         if (seg != null) seg.check(seg.getChildAt(0).getId());
         catBox.setVisibility(View.VISIBLE);
@@ -149,6 +165,9 @@ public class AddActivity extends Activity {
             seg.setOnCheckedChangeListener((g, idx) -> {
                 type = Ui.selectedIndex(g) == 1 ? Txn.INCOME : Txn.EXPENSE;
                 catBox.setVisibility(type == Txn.EXPENSE ? View.VISIBLE : View.GONE);
+                if (type != Txn.EXPENSE) cashSw.setChecked(false);
+                ((View) cashSw.getParent()).setVisibility(type == Txn.EXPENSE
+                        && (Store.get(this).cashBalance() > 0 || cashSw.isChecked()) ? View.VISIBLE : View.GONE);
                 setTitle(editing != null ? "تعديل الحركة" : type == Txn.INCOME ? "إضافة دخل" : "إضافة مصروف");
             });
         }
@@ -157,8 +176,14 @@ public class AddActivity extends Activity {
         ui.title(more, "التفاصيل");
         note = ui.field(more, editing != null ? editing.note : "", "الوصف (اختياري): مثلاً مطعم، هدية…");
         ui.dateRow(more, "التاريخ", date, null);
+        double cash = d.cashBalance();
+        boolean wasCash = editing != null && editing.cash;
+        cashSw = ui.toggle(more, "دفعت نقداً من الكاش" + (cash > 0 ? " (معك " + Money.sar(cash + (wasCash ? editing.amount : 0)) + ")" : ""),
+                wasCash);
+        ((View) cashSw.getParent()).setVisibility(type == Txn.EXPENSE && !locked && (cash > 0 || wasCash)
+                ? View.VISIBLE : View.GONE);
         if (editing != null && editing.source == Txn.SMS) {
-            ui.hint(more, "سُجّلت من رسالة البنك. يمكنك تغيير الفئة أو المبلغ.");
+            ui.hint(more, "سُجّلت من رسالة البنك. إذا غيّرت الفئة يتذكرها التطبيق لهذا المتجر في المرات القادمة.");
         }
 
         ui.primary(col, "حفظ", v -> save());
@@ -266,11 +291,13 @@ public class AddActivity extends Activity {
                     : date[0].atTime(isNew ? java.time.LocalTime.NOON : t.dateTime().toLocalTime());
             t.time = Txn.millis(when);
         }
+        t.cash = t.type == Txn.EXPENSE && t.category != Category.CASH && cashSw.isChecked();
         if (isNew && !smsKey.isEmpty() && t.type == Txn.EXPENSE) {
             t.source = Txn.SMS;
             t.smsKey = smsKey;
             d.markSeen(smsKey);
         }
+        if (t.type == Txn.EXPENSE && t.source == Txn.SMS && !t.note.isEmpty()) d.learnMerchant(t.note, t.category);
         if (isNew) d.add(t);
         Store.save(this);
         Budget b = Alerts.afterExpense(this, t);

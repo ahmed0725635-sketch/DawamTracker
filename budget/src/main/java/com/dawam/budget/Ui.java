@@ -259,18 +259,43 @@ final class Ui {
         return b;
     }
 
+    /** مفتاح تشغيل مع سطر «مفعّل / متوقف» تحته حتى لا يلتبس اتجاه المفتاح في الواجهة العربية */
     Switch toggle(ViewGroup p, String s, boolean checked) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
         Switch sw = new Switch(a);
         sw.setText(s);
         sw.setTextSize(15);
         sw.setTextColor(color(R.color.text));
         sw.setChecked(checked);
-        sw.setPadding(0, dp(8), 0, dp(8));
+        sw.setPadding(0, dp(8), 0, 0);
         sw.setSwitchPadding(dp(12));
+        box.addView(sw, wide());
+        TextView st = new TextView(a);
+        st.setTextSize(12.5f);
+        st.setTypeface(Typeface.DEFAULT_BOLD);
+        st.setPadding(0, 0, 0, dp(6));
+        box.addView(st, wide());
+        Runnable paint = () -> {
+            st.setText(sw.isChecked() ? "● مفعّل" : "○ متوقف");
+            st.setTextColor(color(sw.isChecked() ? R.color.ok : R.color.muted));
+        };
+        paint.run();
+        sw.setTag(paint);
+        sw.setOnCheckedChangeListener((b, c) -> paint.run());
         LinearLayout.LayoutParams lp = wide();
         lp.topMargin = dp(8);
-        p.addView(sw, lp);
+        p.addView(box, lp);
         return sw;
+    }
+
+    /** إجراء عند تغيير المفتاح مع الإبقاء على سطر الحالة */
+    static void onToggle(Switch sw, Runnable r) {
+        Runnable paint = sw.getTag() instanceof Runnable ? (Runnable) sw.getTag() : null;
+        sw.setOnCheckedChangeListener((b, c) -> {
+            if (paint != null) paint.run();
+            r.run();
+        });
     }
 
     /** خيارات بشكل بطاقات صغيرة قابلة للاختيار */

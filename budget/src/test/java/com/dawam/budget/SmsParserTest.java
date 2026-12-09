@@ -2,7 +2,9 @@ package com.dawam.budget;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
@@ -54,7 +56,7 @@ public class SmsParserTest {
 
     @Test
     public void atmWithdrawal() {
-        SmsParser.Result r = ok("سحب صراف آلي\nمبلغ: SAR 500\nبطاقة: 1234\nالرصيد: SAR 1,000", 500, "", Category.OTHER);
+        SmsParser.Result r = ok("سحب صراف آلي\nمبلغ: SAR 500\nبطاقة: 1234\nالرصيد: SAR 1,000", 500, "", Category.CASH);
         assertEquals("سحب نقدي", r.kind);
     }
 
@@ -92,5 +94,25 @@ public class SmsParserTest {
         assertEquals(Category.GROCERY, SmsParser.guessCategory("TAMIMI MARKETS"));
         assertEquals(Category.FUEL, SmsParser.guessCategory("SASCO 45"));
         assertEquals(Category.OTHER, SmsParser.guessCategory("معرض السيارات"));
+    }
+
+    @Test
+    public void alRajhiMerchantAfterLam() {
+        SmsParser.Result r = ok("شراء PoS\nبـSR 50\nمن بطاقة 1234\nلـSASCO Station\nفي 26/12/8 17:47", 50,
+                "SASCO Station", Category.FUEL);
+        assertNotNull(r);
+    }
+
+    @Test
+    public void explainsWhyTextWasNotRecorded() {
+        assertEquals(SmsParser.OK, SmsParser.explain("شراء\nمبلغ: SAR 45\nلدى: X"));
+        assertEquals(SmsParser.IGNORED, SmsParser.explain("رمز التحقق 1234 لعملية بمبلغ 50 SAR"));
+        assertEquals(SmsParser.IGNORED, SmsParser.explain("تم إيداع راتب\nمبلغ: SAR 10,000"));
+        assertEquals(SmsParser.NOT_DEBIT, SmsParser.explain("عملية على بطاقتك بقيمة SAR 75"));
+        // تحويل بين حساباتك ليس مصروفاً
+        assertNull(SmsParser.parse("حوالة داخلية بين حساباتك\nمبلغ: SAR 2,250"));
+        // صيغة مجهولة فيها مبلغ: تُعرض على المستخدم بدلاً من تجاهلها بصمت
+        assertTrue(SmsParser.looksFinancial("عملية جديدة على بطاقتك SAR 75.00"));
+        assertFalse(SmsParser.looksFinancial("مرحبا، كيف حالك؟"));
     }
 }

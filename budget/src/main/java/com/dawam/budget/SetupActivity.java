@@ -16,7 +16,7 @@ import java.time.LocalDate;
 import java.time.YearMonth;
 
 /** معالج الإعداد: الراتب ويومه، موعد صرف الأوفر تايم، ثم رسائل البنك والإشعارات */
-public class SetupActivity extends Activity {
+public class SetupActivity extends BaseActivity {
     private static final int STEPS = 3;
     private Ui ui;
     private int step;

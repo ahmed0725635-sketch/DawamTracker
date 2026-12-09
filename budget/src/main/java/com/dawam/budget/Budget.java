@@ -69,6 +69,8 @@ public final class Budget {
     public double commitments;
     /** الالتزامات التي لم تُدفع بعد (محجوزة من المتبقي) */
     public double reserved;
+    /** ما دُفع نقداً من كاش مسحوب (غير محسوب في spent) */
+    public double cashSpent;
     public final List<Due> dues = new ArrayList<>();
     public final Map<Long, CatState> categories = new LinkedHashMap<>();
 
@@ -99,7 +101,7 @@ public final class Budget {
     /** المصروف اليوم */
     public static double spentOn(Collection<Txn> txns, LocalDate d) {
         double s = 0;
-        for (Txn t : txns) if (t.type == Txn.EXPENSE && t.date().equals(d)) s += t.amount;
+        for (Txn t : txns) if (t.type == Txn.EXPENSE && !t.cash && t.date().equals(d)) s += t.amount;
         return s;
     }
 
@@ -126,24 +128,31 @@ public final class Budget {
                     b.saved += t.amount;
                     break;
                 default:
-                    b.spent += t.amount;
                     CatState cs = b.categories.get(t.category);
                     if (cs == null) cs = b.categories.get(Category.OTHER);
                     if (cs != null) {
                         cs.spent += t.amount;
                         cs.count++;
                     }
+                    if (t.cash) {
+                        // دُفع من كاش سُحب سابقاً: السحب حُسب مصروفاً، فيُنقل من فئة «سحب نقدي» إلى فئته
+                        b.cashSpent += t.amount;
+                        break;
+                    }
+                    b.spent += t.amount;
                     if (t.source == Txn.COMMITMENT) paidCommitments.add(t.ref);
             }
         }
         for (Commitment c : commitments) {
-            if (!c.appliesTo(cycle.month)) continue;
+            if (!c.appliesIn(cycle)) continue;
             boolean paid = paidCommitments.contains(c.id);
             b.commitments += c.amount;
             if (!paid) b.reserved += c.amount;
             b.jamiyaPayout += c.payoutIn(cycle.month);
             b.dues.add(new Due(c, cycle.dateOfDay(c.day), paid));
         }
+        CatState cash = b.categories.get(Category.CASH);
+        if (cash != null && b.cashSpent > 0) cash.spent = Math.max(0, cash.spent - b.cashSpent);
         b.dues.sort((x, y) -> x.date.compareTo(y.date));
         return b;
     }

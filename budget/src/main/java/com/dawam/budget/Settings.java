@@ -31,6 +31,55 @@ public final class Settings {
     public int alertPercent = 80;
     public boolean setupDone = false;
 
+    /* رسائل البنك من MacroDroid */
+    /** رمز يضيفه MacroDroid (إضافة key) حتى لا يقبل التطبيق نصوصاً من تطبيقات أخرى */
+    public String bankKey = "";
+    public boolean requireKey = false;
+    /** آخر نص وصل: الوقت، والنتيجة (BankTextReceiver.S_*)، وملخص قصير */
+    public long lastBankAt;
+    public int lastBankStatus = -1;
+    public String lastBankNote = "";
+
+    /* قفل التطبيق */
+    public String pinHash = "";
+    public String pinSalt = "";
+    public boolean lockBiometric = true;
+
+    /* الادخار */
+    /** الهدف الذي يُودَع فيه الأوفر تايم يوم الراتب (0 = لا شيء) */
+    public long overtimeGoal;
+    /** إشعار خطة الادخار يوم الراتب */
+    public boolean planReminder = true;
+    /** ملخص الدورة المنتهية يوم الراتب */
+    public boolean cycleSummary = true;
+    /** سعر جرام الذهب عيار 24 بالريال لحساب نصاب الزكاة (0 = تذكير الزكاة متوقف) */
+    public double goldGram;
+    /** بداية الحول: أول يوم بلغت فيه المدخرات النصاب */
+    public java.time.LocalDate zakatStart;
+    /** آخر يوم أُرسل فيه تنبيه الزكاة (حتى لا يتكرر يومياً) */
+    public java.time.LocalDate zakatNotified;
+
+    public boolean lockOn() {
+        return pinHash != null && !pinHash.isEmpty();
+    }
+
+    /** نصاب الزكاة = 85 جراماً من الذهب */
+    public double nisab() {
+        return goldGram * 85;
+    }
+
+    /** ينشئ رمز الأمان عند أول حاجة إليه */
+    public String bankKey() {
+        if (bankKey == null || bankKey.isEmpty()) {
+            String chars = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+            java.security.SecureRandom r = new java.security.SecureRandom();
+            StringBuilder b = new StringBuilder();
+            for (int i = 0; i < 8; i++) b.append(chars.charAt(r.nextInt(chars.length())));
+            bankKey = b.toString();
+        }
+        return bankKey;
+    }
+
     /** شهر العمل الذي يُصرف أوفر تايمه مع راتب الدورة m */
     public YearMonth overtimeWorkMonth(YearMonth cycleMonth) {
         return cycleMonth.minusMonths(overtimeDelay);
@@ -47,7 +96,13 @@ public final class Settings {
         return new JSONObject().put("salary", salary).put("payday", payday).put("overtimeDelay", overtimeDelay)
                 .put("overtimeAuto", overtimeAuto).put("overtimeManual", ot).put("smsCapture", smsCapture)
                 .put("dailyReminder", dailyReminder).put("reminderMinute", reminderMinute)
-                .put("budgetAlerts", budgetAlerts).put("alertPercent", alertPercent).put("setupDone", setupDone);
+                .put("budgetAlerts", budgetAlerts).put("alertPercent", alertPercent).put("setupDone", setupDone)
+                .put("bankKey", bankKey).put("requireKey", requireKey).put("lastBankAt", lastBankAt)
+                .put("lastBankStatus", lastBankStatus).put("lastBankNote", lastBankNote)
+                .put("pinHash", pinHash).put("pinSalt", pinSalt).put("lockBiometric", lockBiometric)
+                .put("overtimeGoal", overtimeGoal).put("planReminder", planReminder).put("cycleSummary", cycleSummary)
+                .put("goldGram", goldGram).put("zakatStart", zakatStart == null ? "" : zakatStart.toString())
+                .put("zakatNotified", zakatNotified == null ? "" : zakatNotified.toString());
     }
 
     public static Settings fromJson(JSONObject o) {
@@ -71,7 +126,29 @@ public final class Settings {
         s.budgetAlerts = o.optBoolean("budgetAlerts", true);
         s.alertPercent = clamp(o.optInt("alertPercent", 80), 50, 99);
         s.setupDone = o.optBoolean("setupDone", false);
+        s.bankKey = o.optString("bankKey", "");
+        s.requireKey = o.optBoolean("requireKey", false);
+        s.lastBankAt = o.optLong("lastBankAt", 0);
+        s.lastBankStatus = o.optInt("lastBankStatus", -1);
+        s.lastBankNote = o.optString("lastBankNote", "");
+        s.pinHash = o.optString("pinHash", "");
+        s.pinSalt = o.optString("pinSalt", "");
+        s.lockBiometric = o.optBoolean("lockBiometric", true);
+        s.overtimeGoal = o.optLong("overtimeGoal", 0);
+        s.planReminder = o.optBoolean("planReminder", true);
+        s.cycleSummary = o.optBoolean("cycleSummary", true);
+        s.goldGram = Math.max(0, o.optDouble("goldGram", 0));
+        s.zakatStart = date(o.optString("zakatStart", ""));
+        s.zakatNotified = date(o.optString("zakatNotified", ""));
         return s;
+    }
+
+    static java.time.LocalDate date(String s) {
+        try {
+            return s == null || s.isEmpty() ? null : java.time.LocalDate.parse(s);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     static int clamp(int v, int lo, int hi) {

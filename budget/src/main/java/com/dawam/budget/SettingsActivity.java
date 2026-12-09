@@ -22,7 +22,7 @@ import java.time.YearMonth;
 import java.util.Locale;
 
 /** الإعدادات: الراتب، الأوفر تايم، الفئات والميزانيات، رسائل البنك، التنبيهات، والنسخ الاحتياطي */
-public class SettingsActivity extends Activity {
+public class SettingsActivity extends BaseActivity {
     static final String EXTRA_SECTION = "section";
     static final int REQ_RESTORE = 32, REQ_NOTIF = 33;
     /** خيارات تأخير الأوفر تايم بالترتيب المعروض */
@@ -35,7 +35,8 @@ public class SettingsActivity extends Activity {
 
     private Ui ui;
     private EditText salary, payday;
-    private Switch otAuto, sms, daily, alerts;
+    private Switch otAuto, sms, daily, alerts, requireKey, planRem, summary;
+    private EditText gold;
     private RadioGroup delay, percent;
     private final int[] reminder = new int[1];
 
@@ -68,6 +69,9 @@ public class SettingsActivity extends Activity {
         payday = ui.number(pay, String.valueOf(s.payday), false);
         Cycle cy = d.cycle(LocalDate.now());
         ui.hint(pay, "الدورة الحالية: " + cy.range() + ". إذا كان اليوم أكبر من أيام الشهر يُعتبر آخر يوم فيه.");
+        ui.secondary(pay, "مطابقة المتبقي مع رصيد حسابي", v -> matchBalance());
+        ui.hint(pay, "استخدمه إذا بدأت التطبيق في منتصف الشهر أو نسيت تسجيل مصاريف: أدخل رصيدك الفعلي "
+                + "ويُسجَّل الفرق حركة تسوية.");
 
         // الأوفر تايم
         LinearLayout ot = ui.section(col, "الأوفر تايم", R.drawable.ic_trend, R.color.t_purple);
@@ -116,9 +120,31 @@ public class SettingsActivity extends Activity {
                 .putExtra(AddActivity.EXTRA_PASTE, true)));
         ui.title(sm, "2. تلقائياً عبر MacroDroid").setPadding(0, ui.dp(14), 0, 0);
         sms = ui.toggle(sm, "استقبال رسائل البنك من MacroDroid", s.smsCapture);
-        ui.hint(sm, "MacroDroid يقرأ إشعار البنك ويرسله إلى «ميزانيتي» فيُسجَّل المصروف ويصلك إشعار لتعديله أو حذفه.");
+        ui.hint(sm, "MacroDroid يقرأ رسالة البنك ويرسلها إلى «ميزانيتي» فيُسجَّل المصروف ويصلك إشعار لتعديله أو حذفه. "
+                + "إذا كانت العملية التزاماً أو إيداعاً أو سداد دين مسجلاً، تُربط به ولا تُخصم مرتين.");
+        if (s.lastBankAt > 0) {
+            java.time.LocalDateTime when = java.time.LocalDateTime.ofInstant(
+                    java.time.Instant.ofEpochMilli(s.lastBankAt), java.time.ZoneId.systemDefault());
+            String sub = Ui.dateText(when.toLocalDate()) + String.format(Locale.US, " %02d:%02d", when.getHour(),
+                    when.getMinute()) + " • " + BankTextReceiver.statusText(s.lastBankStatus)
+                    + (s.lastBankNote.isEmpty() ? "" : "\n" + s.lastBankNote);
+            boolean good = s.lastBankStatus == BankTextReceiver.S_ADDED || s.lastBankStatus == BankTextReceiver.S_LINKED
+                    || s.lastBankStatus == BankTextReceiver.S_DUPLICATE || s.lastBankStatus == BankTextReceiver.S_NOT_SPEND;
+            ui.listRow(sm, R.drawable.ic_sms, good ? R.color.t_green : R.color.t_red, "آخر رسالة وصلت من MacroDroid",
+                    sub, null, 0, null);
+        } else {
+            ui.listRow(sm, R.drawable.ic_sms, R.color.t_slate, "لم تصل أي رسالة من MacroDroid بعد",
+                    "بعد الإعداد تظهر هنا نتيجة آخر رسالة، فتعرف أن الربط يعمل", null, 0, null);
+        }
         ui.secondary(sm, "طريقة الإعداد خطوة بخطوة", v -> macroDroidHelp());
         ui.secondary(sm, "نسخ اسم الإجراء", v -> copy(BankTextReceiver.ACTION));
+        requireKey = ui.toggle(sm, "اشتراط رمز الأمان", s.requireKey);
+        ui.hint(sm, "يمنع أي تطبيق آخر من إضافة مصاريف وهمية. أضف في «أرسل هدف» إضافة ثانية اسمها key وقيمتها:");
+        android.widget.TextView key = ui.title(sm, s.bankKey());
+        key.setTextDirection(View.TEXT_DIRECTION_LTR);
+        key.setTextColor(getColor(R.color.primary));
+        key.setTextIsSelectable(true);
+        ui.secondary(sm, "نسخ رمز الأمان", v -> copy(s.bankKey()));
 
         // التنبيهات
         LinearLayout al = ui.section(col, "التنبيهات", R.drawable.ic_bell, R.color.t_amber);
@@ -132,10 +158,53 @@ public class SettingsActivity extends Activity {
         alerts = ui.toggle(al, "تنبيه عند الاقتراب من ميزانية فئة أو تجاوزها", s.budgetAlerts);
         ui.label(al, "التنبيه المبكر عند صرف");
         percent = ui.segments(al, new String[]{"70%", "80%", "90%"}, s.alertPercent <= 70 ? 0 : s.alertPercent >= 90 ? 2 : 1);
+        planRem = ui.toggle(al, "خطة الادخار يوم الراتب (مع زر إيداع)", s.planReminder);
+        summary = ui.toggle(al, "ملخص الدورة المنتهية يوم الراتب", s.cycleSummary);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
             ui.secondary(al, "السماح بالإشعارات", v -> requestPermissions(
                     new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF));
+        }
+
+        // الزكاة
+        LinearLayout zk = ui.section(col, "تذكير الزكاة", R.drawable.ic_coins, R.color.t_amber);
+        zk.setTag("zakat");
+        ui.hint(zk, "إذا بلغت مدخراتك في الأهداف النصاب (قيمة 85 جراماً من الذهب) وحال عليها الحول الهجري، "
+                + "يذكّرك التطبيق ويحسب الزكاة (2.5%). أدخل سعر جرام الذهب عيار 24 اليوم، واتركه فارغاً لإيقاف التذكير.");
+        ui.label(zk, "سعر جرام الذهب عيار 24 (ريال)");
+        gold = ui.money(zk, s.goldGram);
+        if (s.goldGram > 0) {
+            String st = "النصاب " + Money.sar(s.nisab()) + " • مدخراتك " + Money.sar(d.totalSaved());
+            if (s.zakatStart != null) {
+                st += "\nبدأ الحول " + Ar.shortDate(s.zakatStart) + " " + s.zakatStart.getYear()
+                        + " ويتم " + Ar.shortDate(Data.hawlEnd(s.zakatStart)) + " " + Data.hawlEnd(s.zakatStart).getYear();
+            }
+            ui.hint(zk, st);
+        }
+
+        // قفل التطبيق
+        LinearLayout lk = ui.section(col, "قفل التطبيق", R.drawable.ic_lock, R.color.t_indigo);
+        lk.setTag("lock");
+        ui.hint(lk, "يُطلب الرمز عند فتح «ميزانيتي» وبعد دقيقة من الخروج منه. إشعارات المصاريف وأداة الشاشة "
+                + "الرئيسية تبقى ظاهرة.");
+        if (s.lockOn()) {
+            ui.listRow(lk, R.drawable.ic_lock, R.color.t_green, "القفل مفعّل", "برمز سري"
+                    + (s.lockBiometric && Lock.biometricAvailable(this) ? " وبالبصمة" : ""), null, 0, null);
+            ui.secondary(lk, "تغيير الرمز", v -> newPin());
+            if (Lock.biometricAvailable(this)) {
+                Switch bio = ui.toggle(lk, "الفتح بالبصمة", s.lockBiometric);
+                Ui.onToggle(bio, () -> {
+                    s.lockBiometric = bio.isChecked();
+                    Store.save(this);
+                });
+            }
+            ui.danger(lk, "إيقاف القفل", v -> Form.confirm(this, "إيقاف قفل التطبيق؟", "إيقاف", () -> {
+                Lock.clear(s);
+                Store.save(this);
+                refresh();
+            }));
+        } else {
+            ui.secondary(lk, "تفعيل القفل برمز", v -> newPin());
         }
 
         // النسخ الاحتياطي
@@ -196,6 +265,15 @@ public class SettingsActivity extends Activity {
         s.reminderMinute = reminder[0];
         s.budgetAlerts = alerts.isChecked();
         s.alertPercent = new int[]{70, 80, 90}[Ui.selectedIndex(percent)];
+        s.requireKey = requireKey.isChecked();
+        s.planReminder = planRem.isChecked();
+        s.cycleSummary = summary.isChecked();
+        double g = Ui.read(gold, 0);
+        if (Math.abs(g - s.goldGram) > 0.004) {
+            s.goldGram = Math.max(0, g);
+            if (s.goldGram <= 0) s.zakatStart = null;
+        }
+        if (s.goldGram > 0) d.zakatDue(LocalDate.now());
         Store.save(this);
         ActionReceiver.schedule(this);
         if (feedback) Toast.makeText(this, "تم الحفظ", Toast.LENGTH_SHORT).show();
@@ -281,25 +359,88 @@ public class SettingsActivity extends Activity {
     }
 
     private void macroDroidHelp() {
-        new AlertDialog.Builder(this)
+        com.dawam.budget.Settings s = Store.get(this).settings;
+        String msg = "الأسماء كما تظهر في واجهة MacroDroid العربية:\n\n"
+                + "① المحفّز: اضغط + في «المحفّزات» وابحث عن sms، ثم اختر «استلام رسالة قصيرة (SMS)».\n"
+                + "• من: «أي رقم» (اسم المرسل مثل AlRajhiBank ليس رقماً فلا يطابق خيار «اختر رقم»).\n"
+                + "• المحتوى: «يحتوي» واكتب SR، وحدّد «غير حساس لحالة الحروف».\n"
+                + "(إذا كان بنكك يرسل إشعاراً من تطبيقه بدل SMS: اختر «استلام إشعار» وتطبيق البنك.)\n\n"
+                + "② الإجراء: اضغط + في «الإجراءات»، قسم «إجراءات الجهاز»، واختر «أرسل هدف»:\n"
+                + "• الهدف: Broadcast\n"
+                + "• الإجراء: " + BankTextReceiver.ACTION + "\n"
+                + "• حزمة: com.dawam.budget\n"
+                + "• فئة والبيانات ونوع MIME: فارغة\n"
+                + "• إضافة 1: الاسم text، والقيمة من زر … ← «رسالة SMS واردة» فتصبح {sms_message} "
+                + "(أو {notification} للإشعار)، والنوع «سلسلة نصية».\n"
+                + (s.requireKey ? "• إضافة 2: الاسم key، والقيمة " + s.bankKey() + " (سلسلة نصية).\n" : "")
+                + "\n③ سمِّ الماكرو واحفظه بزر ✓، ثم فعّل «استقبال رسائل البنك من MacroDroid» هنا واحفظ.\n\n"
+                + "للتجربة: أرسل لنفسك SMS نصها «شراء بـSR 1 لـتجربة» فيصلك إشعار بتسجيل 1 ريال، واحذفه منه. "
+                + "تظهر نتيجة آخر رسالة في هذا القسم.";
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
                 .setTitle("الإعداد في MacroDroid")
-                .setMessage("أنشئ ماكرو جديداً:\n\n"
-                        + "① المشغّل (Trigger):\n"
-                        + "«إشعار مستلم» Notification Received ← اختر تطبيق البنك أو STC Pay "
-                        + "(أو تطبيق الرسائل إذا كان البنك يرسل SMS).\n\n"
-                        + "② الإجراء (Action):\n"
-                        + "«إرسال نية» Send Intent، ثم:\n"
-                        + "• Target: Broadcast\n"
-                        + "• Action: " + BankTextReceiver.ACTION + "\n"
-                        + "• Package: com.dawam.budget\n"
-                        + "• Extra 1: الاسم text والقيمة [notification_title] [notification]\n\n"
-                        + "③ احفظ الماكرو وفعّله، ثم فعّل «استقبال رسائل البنك من MacroDroid» هنا واحفظ الإعدادات.\n\n"
-                        + "إذا اخترت المشغّل «رسالة SMS مستلمة» فاجعل القيمة [sms_message].\n\n"
-                        + "تُتجاهل رموز التحقق والعمليات المرفوضة والحوالات الواردة، ولا تتكرر العملية إذا وصلت "
-                        + "من الرسالة ومن تطبيق البنك معاً.")
+                .setMessage(msg)
                 .setPositiveButton("نسخ اسم الإجراء", (x, w) -> copy(BankTextReceiver.ACTION))
-                .setNegativeButton("إغلاق", null)
-                .show();
+                .setNegativeButton("إغلاق", null);
+        if (s.requireKey) b.setNeutralButton("نسخ رمز الأمان", (x, w) -> copy(s.bankKey()));
+        b.show();
+    }
+
+    /* ------------------------- تسوية الرصيد ------------------------- */
+
+    private void matchBalance() {
+        Data d = Store.get(this);
+        LocalDate today = LocalDate.now();
+        Budget b = d.budget(d.cycle(today));
+        Form f = new Form(this, "مطابقة مع رصيد حسابك");
+        f.ui.hint(f.body, "أدخل الرصيد الحالي في حساب الراتب (بدون المبالغ التي نقلتها للادخار). "
+                + "التطبيق يتوقع " + Money.sar(b.remaining() + b.reserved)
+                + (b.reserved > 0 ? " (منها " + Money.fmt(b.reserved) + " لالتزامات لم تُدفع بعد)" : "") + ".");
+        f.ui.label(f.body, "رصيدك الآن (ريال)");
+        EditText bal = f.ui.money(f.body, 0);
+        bal.requestFocus();
+        f.show("مطابقة", () -> {
+            double v = Ui.read(bal, -1);
+            if (v < 0) {
+                bal.setError("أدخل الرصيد");
+                return false;
+            }
+            Txn t = d.adjustTo(v, today);
+            Store.save(this);
+            Toast.makeText(this, t == null ? "الرصيد مطابق، لا حاجة لتسوية"
+                    : (t.type == Txn.EXPENSE ? "سُجّلت مصاريف سابقة " : "سُجّل دخل تسوية ") + Money.sar(t.amount),
+                    Toast.LENGTH_LONG).show();
+            return true;
+        });
+    }
+
+    /* ------------------------- القفل ------------------------- */
+
+    private void newPin() {
+        Form f = new Form(this, "رمز القفل");
+        f.ui.label(f.body, "الرمز (4 إلى 8 أرقام)");
+        int type = android.text.InputType.TYPE_CLASS_NUMBER | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD;
+        EditText p1 = f.ui.edit(f.body, "", type, "••••");
+        f.ui.label(f.body, "أعد كتابة الرمز");
+        EditText p2 = f.ui.edit(f.body, "", type, "••••");
+        f.ui.hint(f.body, "احفظ الرمز جيداً. إن نسيته تحتاج لمسح بيانات التطبيق واستعادة النسخة الاحتياطية.");
+        p1.requestFocus();
+        f.show("حفظ", () -> {
+            String a = p1.getText().toString().trim();
+            if (!a.matches("[0-9]{4,8}")) {
+                p1.setError("من 4 إلى 8 أرقام");
+                return false;
+            }
+            if (!a.equals(p2.getText().toString().trim())) {
+                p2.setError("غير مطابق");
+                return false;
+            }
+            save(false);
+            Lock.setPin(Store.get(this).settings, a);
+            Store.save(this);
+            Toast.makeText(this, "تم تفعيل القفل", Toast.LENGTH_SHORT).show();
+            render();
+            return true;
+        });
     }
 
     /* ------------------------- الاستعادة ------------------------- */
@@ -321,6 +462,10 @@ public class SettingsActivity extends Activity {
         Form.confirm(this, "استعادة " + fr.txns.size() + " حركة و" + fr.commitments.size() + " التزاماً و"
                 + fr.goals.size() + " أهداف؟ ستُستبدل البيانات الحالية.", "استعادة", () -> {
             fr.settings.setupDone = true;
+            // القفل يبقى كما هو على هذا الجوال (لا يُستعاد رمز قديم قد يكون منسياً)
+            com.dawam.budget.Settings cur = Store.get(this).settings;
+            fr.settings.pinHash = cur.pinHash;
+            fr.settings.pinSalt = cur.pinSalt;
             Store.replace(this, fr);
             ActionReceiver.schedule(this);
             Toast.makeText(this, "تمت الاستعادة", Toast.LENGTH_LONG).show();

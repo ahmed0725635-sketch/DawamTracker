@@ -15,7 +15,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 /** الشاشة الرئيسية: المتبقي من الراتب، المسموح اليومي، التنبيهات، الفئات، وآخر الحركات */
-public class MainActivity extends Activity {
+public class MainActivity extends BaseActivity {
     private Ui ui;
 
     @Override
@@ -88,6 +88,15 @@ public class MainActivity extends Activity {
         ui.action(acts, R.drawable.ic_expense, R.color.t_orange, "مصروف", v -> add(Txn.EXPENSE));
         ui.action(acts, R.drawable.ic_income, R.color.t_green, "دخل", v -> add(Txn.INCOME));
 
+        double cash = d.cashBalance();
+        if (cash > 0.5) {
+            LinearLayout cc = ui.card(col);
+            ((LinearLayout.LayoutParams) cc.getLayoutParams()).bottomMargin = ui.dp(12);
+            ui.listRow(cc, R.drawable.ic_money, R.color.t_green, "الكاش معك",
+                    "سحبته من الصراف • سجّل ما تدفعه نقداً واختر «دفعت نقداً»", Money.sar(cash), getColor(R.color.ok),
+                    v -> add(Txn.EXPENSE));
+        }
+
         alerts(col, d, b, today);
         categories(col, d, b);
         recent(col, d, b);
@@ -155,6 +164,20 @@ public class MainActivity extends Activity {
 
     private void alerts(LinearLayout col, Data d, Budget b, LocalDate today) {
         LinearLayout card = null;
+        // خطة الادخار في أول أيام الدورة
+        double planRest = Data.planRest(d.plan(b.cycle));
+        if (planRest > 0 && java.time.temporal.ChronoUnit.DAYS.between(b.cycle.start, today) < 7) {
+            card = ui.section(col, "تنبيهات", R.drawable.ic_alert, R.color.t_red);
+            ui.listRow(card, R.drawable.ic_goal, R.color.t_teal, "أودع خطة الادخار",
+                    "نزل الراتب: ادّخر قبل أن تصرف", Money.fmt(planRest), getColor(R.color.primary),
+                    v -> startActivity(new Intent(this, GoalsActivity.class)));
+        }
+        if (d.zakatDue(today)) {
+            if (card == null) card = ui.section(col, "تنبيهات", R.drawable.ic_alert, R.color.t_red);
+            ui.listRow(card, R.drawable.ic_coins, R.color.t_amber, "حال الحول: الزكاة واجبة",
+                    "2.5% من مدخراتك", Money.fmt(d.zakatAmount()), getColor(R.color.warn),
+                    v -> startActivity(new Intent(this, GoalsActivity.class)));
+        }
         for (Budget.CatState s : b.categories.values()) {
             int level = s.level(d.settings.alertPercent);
             if (level == 0) continue;
@@ -252,6 +275,8 @@ public class MainActivity extends Activity {
         if (t.type == Txn.EXPENSE && !t.note.isEmpty()) sub = d.category(t.category).name + " • " + sub;
         if (t.source == Txn.SMS) sub += " • من رسالة البنك";
         else if (t.source == Txn.COMMITMENT) sub += " • التزام";
+        else if (t.source == Txn.ADJUST) sub += " • تسوية";
+        if (t.cash) sub += " • نقداً";
         String value = (t.type == Txn.INCOME ? "+" : "") + Money.fmt(t.amount);
         int vc = a.getColor(t.type == Txn.INCOME ? R.color.ok : t.type == Txn.SAVING ? R.color.primary : R.color.text);
         ui.listRow(p, icon, color, title, sub, value, vc,

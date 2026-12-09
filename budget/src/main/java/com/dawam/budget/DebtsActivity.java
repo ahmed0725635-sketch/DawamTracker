@@ -10,7 +10,7 @@ import android.widget.Switch;
 import java.time.LocalDate;
 
 /** الديون والسلف: ما عليّ للآخرين وما لي عندهم */
-public class DebtsActivity extends Activity {
+public class DebtsActivity extends BaseActivity {
     private Ui ui;
 
     @Override
