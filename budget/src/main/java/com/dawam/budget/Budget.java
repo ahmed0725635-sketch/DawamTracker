@@ -71,6 +71,8 @@ public final class Budget {
     public double reserved;
     /** ما دُفع نقداً من كاش مسحوب (غير محسوب في spent) */
     public double cashSpent;
+    /** تسوية الرصيد مع البنك: تُحسب في المصاريف ولا تدخل في ميزانيات الفئات */
+    public double adjusted;
     public final List<Due> dues = new ArrayList<>();
     public final Map<Long, CatState> categories = new LinkedHashMap<>();
 
@@ -101,7 +103,9 @@ public final class Budget {
     /** المصروف اليوم */
     public static double spentOn(Collection<Txn> txns, LocalDate d) {
         double s = 0;
-        for (Txn t : txns) if (t.type == Txn.EXPENSE && !t.cash && t.date().equals(d)) s += t.amount;
+        for (Txn t : txns) {
+            if (t.type == Txn.EXPENSE && !t.cash && t.source != Txn.ADJUST && t.date().equals(d)) s += t.amount;
+        }
         return s;
     }
 
@@ -128,6 +132,11 @@ public final class Budget {
                     b.saved += t.amount;
                     break;
                 default:
+                    if (t.source == Txn.ADJUST) {
+                        b.spent += t.amount;
+                        b.adjusted += t.amount;
+                        break;
+                    }
                     CatState cs = b.categories.get(t.category);
                     if (cs == null) cs = b.categories.get(Category.OTHER);
                     if (cs != null) {
