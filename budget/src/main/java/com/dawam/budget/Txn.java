@@ -12,7 +12,7 @@ import java.time.ZoneId;
 public final class Txn {
     public static final int EXPENSE = 0, INCOME = 1, SAVING = 2;
     /** المصدر */
-    public static final int MANUAL = 0, SMS = 1, COMMITMENT = 2, GOAL = 3, DEBT = 4;
+    public static final int MANUAL = 0, SMS = 1, COMMITMENT = 2, GOAL = 3, DEBT = 4, ADJUST = 5;
 
     public long id;
     public double amount;
@@ -26,6 +26,8 @@ public final class Txn {
     public long ref;
     /** بصمة رسالة البنك لمنع التكرار */
     public String smsKey = "";
+    /** مصروف دُفع نقداً من كاش سُحب سابقاً (السحب نفسه حُسب مصروفاً فلا يُحسب مرتين) */
+    public boolean cash;
 
     public Txn() {
     }
@@ -50,6 +52,10 @@ public final class Txn {
         return t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 
+    public static LocalDate dateOf(long millis) {
+        return LocalDateTime.ofInstant(Instant.ofEpochMilli(millis), ZoneId.systemDefault()).toLocalDate();
+    }
+
     public static long millis(LocalDate d) {
         return millis(d.atTime(12, 0));
     }
@@ -57,7 +63,7 @@ public final class Txn {
     public JSONObject toJson() throws JSONException {
         return new JSONObject().put("id", id).put("amount", amount).put("type", type)
                 .put("category", category).put("note", note).put("time", time)
-                .put("source", source).put("ref", ref).put("smsKey", smsKey);
+                .put("source", source).put("ref", ref).put("smsKey", smsKey).put("cash", cash);
     }
 
     public static Txn fromJson(JSONObject o) {
@@ -67,6 +73,7 @@ public final class Txn {
         t.source = o.optInt("source", MANUAL);
         t.ref = o.optLong("ref", 0);
         t.smsKey = o.optString("smsKey", "");
+        t.cash = o.optBoolean("cash", false);
         return t;
     }
 }

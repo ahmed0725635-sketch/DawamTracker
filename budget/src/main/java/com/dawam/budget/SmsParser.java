@@ -31,7 +31,7 @@ public final class SmsParser {
     private static final Pattern CUR_AFTER = Pattern.compile(NUM + "\\s*" + CUR, Pattern.CASE_INSENSITIVE);
 
     private static final Pattern MERCHANT = Pattern.compile(
-            "(?:لدى|عند|في متجر|إلى|الى|المستفيد|Merchant|\\bat\\b|\\bfrom\\b(?=\\s*[A-Za-z]))\\s*[:：]?\\s*([^\\n;؛]+)",
+            "(?:لدى|عند|في متجر|إلى|الى|المستفيد|لـ|Merchant|\\bat\\b|\\bfrom\\b(?=\\s*[A-Za-z]))\\s*[:：]?\\s*([^\\n;؛]+)",
             Pattern.CASE_INSENSITIVE);
 
     /** كلمات تدل على خصم من الحساب */
@@ -44,14 +44,50 @@ public final class SmsParser {
             "مرفوض", "مرفوضة", "رفض", "لم تتم", "فشل", "declined", "rejected", "failed", "insufficient",
             "حوالة واردة", "تحويل وارد", "إيداع", "ايداع", "استرداد", "مسترد", "عكس", "refund", "reversal",
             "deposit", "credited", "received", "راتب", "salary", "تم إضافة", "تمت إضافة",
-            "عرض خاص", "خصم خاص", "تخفيضات", "كوبون", "offer", "promo", "تنبيه دخول", "تسجيل دخول"};
+            "عرض خاص", "خصم خاص", "تخفيضات", "كوبون", "offer", "promo", "تنبيه دخول", "تسجيل دخول",
+            "بين حساباتك", "حساباتك الخاصة", "between your accounts", "own accounts"};
+
+    /** نتيجة فحص النص: قُرئ، أو ليس صرفاً (رمز تحقق، إيداع…)، أو لا كلمة صرف، أو لا مبلغ */
+    public static final int OK = 0, IGNORED = 1, NOT_DEBIT = 2, NO_AMOUNT = 3;
 
     /** @return العملية أو null إن لم تكن رسالة صرف */
     public static Result parse(String body) {
+        return analyze(body, new int[1]);
+    }
+
+    /** لماذا لم يُقرأ النص؟ (OK إن قُرئ) */
+    public static int explain(String body) {
+        int[] st = new int[1];
+        analyze(body, st);
+        return st[0];
+    }
+
+    /**
+     * هل يستحق النص تنبيه المستخدم بأنه لم يُقرأ؟ نعم إذا بدا كعملية مالية (فيه كلمة صرف، أو مبلغ)
+     * ولم يكن رمز تحقق أو إيداعاً أو عرضاً.
+     */
+    public static boolean looksFinancial(String body) {
+        int s = explain(body);
+        return s == NO_AMOUNT || (s == NOT_DEBIT && looseAmount(body) > 0);
+    }
+
+    /** أول مبلغ في النص بلا شروط (لتعبئة المبلغ عند عدم التعرف على نوع العملية) */
+    public static double looseAmount(String body) {
+        if (body == null) return 0;
+        return amount(stripBalance(Money.westernDigits(body).replace('\u00a0', ' ')));
+    }
+
+    private static Result analyze(String body, int[] status) {
+        status[0] = NOT_DEBIT;
         if (body == null) return null;
-        String text = Money.westernDigits(body).replace(' ', ' ');
+        String text = Money.westernDigits(body).replace('\u00a0', ' ');
         String low = text.toLowerCase(Locale.ROOT);
-        for (String w : IGNORE) if (low.contains(w)) return null;
+        for (String w : IGNORE) {
+            if (low.contains(w)) {
+                status[0] = IGNORED;
+                return null;
+            }
+        }
         boolean debit = false;
         for (String w : DEBIT) {
             if (low.contains(w)) {
@@ -63,14 +99,20 @@ public final class SmsParser {
 
         String noBalance = stripBalance(text);
         double amount = amount(noBalance);
-        if (amount <= 0) return null;
+        if (amount <= 0) {
+            status[0] = NO_AMOUNT;
+            return null;
+        }
 
         Result r = new Result();
         r.amount = amount;
         r.kind = kind(low);
         r.merchant = merchant(noBalance);
-        r.category = r.kind.equals("سداد فاتورة") ? Category.BILLS : guessCategory(r.merchant);
+        if (r.kind.equals("سحب نقدي")) r.category = Category.CASH;
+        else if (r.kind.equals("سداد فاتورة")) r.category = Category.BILLS;
+        else r.category = guessCategory(r.merchant);
         if (r.category == Category.OTHER && r.merchant.isEmpty()) r.category = guessCategory(noBalance);
+        status[0] = OK;
         return r;
     }
 

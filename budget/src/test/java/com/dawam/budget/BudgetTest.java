@@ -1,6 +1,7 @@
 package com.dawam.budget;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -212,7 +213,7 @@ public class BudgetTest {
         assertEquals(1, r.txns.size());
         assertEquals("قهوة \"مختصة\"", r.txns.get(0).note);
         assertEquals(YearMonth.of(2027, 6), r.commitments.get(0).end);
-        assertEquals(11, r.categories.size());
+        assertEquals(12, r.categories.size());
         assertTrue(r.seenSms.contains("abc-1"));
         assertTrue(r.nextId() > d.txns.get(0).id);
     }
@@ -276,5 +277,335 @@ public class BudgetTest {
         assertEquals(2, d.txns.size());
         assertEquals("STARBUCKS", d.txns.get(0).note);
         assertEquals(Category.FOOD, d.txns.get(0).category);
+    }
+
+    /* ---------------- منع التكرار بين رسائل البنك والالتزامات والإيداعات والديون ---------------- */
+
+    private static Data salaryData() {
+        Data d = Data.fresh();
+        d.settings.salary = 10000;
+        d.settings.payday = 13;
+        return d;
+    }
+
+    private static long at(int y, int m, int day, int h) {
+        return Txn.millis(java.time.LocalDateTime.of(y, m, day, h, 0));
+    }
+
+    private static SmsParser.Result sms(double amount, String merchant) {
+        SmsParser.Result r = SmsParser.parse("شراء\nمبلغ: SAR " + amount + "\nلدى: " + merchant);
+        assertNotNull(r);
+        return r;
+    }
+
+    @Test
+    public void bankTextForCommitmentIsLinkedNotCountedTwice() {
+        Data d = salaryData();
+        Commitment car = new Commitment();
+        car.id = 50;
+        car.name = "قسط السيارة";
+        car.amount = 1500;
+        car.day = 27;
+        car.category = Category.CAR;
+        d.commitments.add(car);
+        // البنك يخصم القسط قبل موعده بيومين
+        Data.Capture c = d.capture(sms(1500, "ALRAJHI FINANCE"), "k1", at(2026, 12, 25, 9));
+        assertEquals(Data.Capture.LINKED, c.status);
+        Budget b = d.budget(d.cycle(LocalDate.of(2026, 12, 25)));
+        assertEquals(1500, b.spent, E);
+        assertEquals(0, b.reserved, E);
+        assertEquals(1, d.txns.size());
+        // يوم الاستحقاق لا يُسجَّل مرة ثانية
+        assertEquals(0, d.autoPayDue(LocalDate.of(2026, 12, 27)));
+        assertEquals(1, d.txns.size());
+        // التزام سُجّل تلقائياً ثم وصلت رسالته بعد يوم: تُربط به
+        Commitment net = new Commitment();
+        net.id = 51;
+        net.name = "إنترنت";
+        net.amount = 100;
+        net.day = 20;
+        d.commitments.add(net);
+        assertEquals(1, d.autoPayDue(LocalDate.of(2026, 12, 20)));
+        assertEquals(Data.Capture.LINKED, d.capture(sms(100, "STC"), "k2", at(2026, 12, 21, 10)).status);
+        assertEquals(2, d.txns.size());
+        // مشتريات بمبلغ آخر تُسجَّل عادية
+        assertEquals(Data.Capture.ADDED, d.capture(sms(99, "STC"), "k3", at(2026, 12, 21, 12)).status);
+    }
+
+    @Test
+    public void smsRecordedBeforeCommitmentIsConvertedOnDueDay() {
+        Data d = salaryData();
+        Txn t = new Txn(1500, Txn.EXPENSE, Category.OTHER, "TRANSFER", at(2026, 12, 25, 9));
+        t.source = Txn.SMS;
+        t.smsKey = "x";
+        d.add(t);
+        Commitment fam = new Commitment();
+        fam.id = 60;
+        fam.name = "مصاريف العائلة";
+        fam.amount = 1500;
+        fam.day = 26;
+        fam.category = Category.FAMILY;
+        d.commitments.add(fam);
+        assertEquals(1, d.autoPayDue(LocalDate.of(2026, 12, 26)));
+        assertEquals(1, d.txns.size());
+        assertEquals(Txn.COMMITMENT, d.txns.get(0).source);
+        assertEquals(Category.FAMILY, d.txns.get(0).category);
+        assertEquals(1500, d.budget(d.cycle(LocalDate.of(2026, 12, 26))).spent, E);
+    }
+
+    @Test
+    public void goalDepositAndDebtPaymentAbsorbBankText() {
+        Data d = salaryData();
+        Goal wedding = new Goal();
+        wedding.id = 70;
+        wedding.name = "العرس";
+        wedding.target = 20000;
+        d.goals.add(wedding);
+        // الحوالة سُجّلت من رسالة البنك أولاً ثم أودعها المستخدم في الهدف
+        assertEquals(Data.Capture.ADDED, d.capture(sms(2250, "TRANSFER"), "t1", at(2026, 12, 13, 10)).status);
+        Txn dep = d.deposit(wedding, 2250, LocalDate.of(2026, 12, 13));
+        assertEquals("t1", dep.smsKey);
+        Budget b = d.budget(d.cycle(LocalDate.of(2026, 12, 13)));
+        assertEquals(0, b.spent, E);
+        assertEquals(2250, b.saved, E);
+        // الإيداع أولاً ثم الرسالة
+        Goal em = new Goal();
+        em.id = 71;
+        em.name = "طوارئ";
+        em.target = 17000;
+        d.goals.add(em);
+        d.deposit(em, 950, LocalDate.of(2026, 12, 13));
+        assertEquals(Data.Capture.LINKED, d.capture(sms(950, "TRANSFER"), "t2", at(2026, 12, 13, 11)).status);
+        // سداد دين
+        Debt debt = new Debt();
+        debt.id = 72;
+        debt.person = "عبدوش";
+        debt.amount = 800;
+        d.debts.add(debt);
+        assertEquals(Data.Capture.ADDED, d.capture(sms(800, "TRANSFER"), "t3", at(2026, 12, 15, 10)).status);
+        d.payDebt(debt, 800, LocalDate.of(2026, 12, 15), true);
+        b = d.budget(d.cycle(LocalDate.of(2026, 12, 15)));
+        assertEquals(800, b.spent, E);
+        assertEquals(3200, b.saved, E);
+        assertEquals(3, d.txns.size());
+        // التراجع عن ربط خاطئ يسجّلها مصروفاً مستقلاً مرة واحدة
+        Txn linked = null;
+        for (Txn t : d.txns) if (t.smsKey.equals("t2")) linked = t;
+        assertNotNull(d.unlinkSms(linked.id, 950, "TRANSFER", Category.OTHER, at(2026, 12, 13, 11)));
+        assertNull(d.unlinkSms(linked.id, 950, "TRANSFER", Category.OTHER, at(2026, 12, 13, 11)));
+        assertEquals(1750, d.budget(d.cycle(LocalDate.of(2026, 12, 15))).spent, E);
+    }
+
+    @Test
+    public void remembersMerchantCategory() {
+        Data d = salaryData();
+        d.learnMerchant("Al Baik 123", Category.FOOD);
+        Data.Capture c = d.capture(sms(32, "AL BAIK 0456"), "m1", at(2026, 12, 20, 13));
+        assertEquals(Category.FOOD, c.txn.category);
+    }
+
+    @Test
+    public void cashWithdrawalIsCountedOnce() {
+        Data d = salaryData();
+        SmsParser.Result atm = SmsParser.parse("سحب صراف آلي\nمبلغ: SAR 500\nبطاقة: 1234");
+        assertEquals(Category.CASH, atm.category);
+        d.capture(atm, "a1", at(2026, 12, 20, 18));
+        Txn food = new Txn(50, Txn.EXPENSE, Category.FOOD, "بقالة الحي", at(2026, 12, 21, 20));
+        food.cash = true;
+        d.add(food);
+        assertEquals(450, d.cashBalance(), E);
+        Budget b = d.budget(d.cycle(LocalDate.of(2026, 12, 21)));
+        assertEquals(500, b.spent, E);
+        assertEquals(50, b.categories.get(Category.FOOD).spent, E);
+        assertEquals(450, b.categories.get(Category.CASH).spent, E);
+        assertEquals(0, Budget.spentOn(d.txns, LocalDate.of(2026, 12, 21)), E);
+    }
+
+    @Test
+    public void paydayPlanIncludesOvertimeAndCapsAtTarget() {
+        Data d = salaryData();
+        d.overtimeCache.put(YearMonth.of(2026, 11), 1500.0);
+        Goal w = new Goal();
+        w.id = 80;
+        w.name = "العرس";
+        w.target = 20000;
+        w.monthly = 2250;
+        Goal e = new Goal();
+        e.id = 81;
+        e.name = "طوارئ";
+        e.target = 17000;
+        e.initial = 16000;
+        e.monthly = 1750;
+        d.goals.add(w);
+        d.goals.add(e);
+        d.settings.overtimeGoal = e.id;
+        Cycle jan = d.cycle(YearMonth.of(2027, 1));
+        java.util.List<Data.PlanLine> plan = d.plan(jan);
+        assertEquals(2, plan.size());
+        assertEquals(2250, plan.get(0).planned, E);
+        assertEquals(1000, plan.get(1).planned, E); // لا يتجاوز الباقي للهدف
+        assertEquals(3250, Data.planRest(plan), E);
+        assertEquals(3250, d.depositPlan(jan, jan.start), E);
+        assertEquals(0, Data.planRest(d.plan(jan)), E);
+        assertEquals(17000, d.savedIn(e), E);
+    }
+
+    @Test
+    public void yearlyCommitmentIsFundedMonthly() {
+        Data d = salaryData();
+        Commitment reg = new Commitment();
+        reg.id = 90;
+        reg.name = "تجديد الاستمارة";
+        reg.amount = 1200;
+        reg.day = 1;
+        reg.yearly = true;
+        reg.dueMonth = 3;
+        reg.category = Category.CAR;
+        d.commitments.add(reg);
+        d.syncYearlyFund();
+        Goal fund = d.yearlyFund(false);
+        assertNotNull(fund);
+        assertEquals(1200, fund.target, E);
+        assertEquals(100, d.monthlyOf(fund), E);
+        // يُستحق فقط في الدورة التي فيها 1 مارس (دورة فبراير لأن الراتب يوم 13)
+        assertEquals(0, d.budget(d.cycle(YearMonth.of(2027, 1))).commitments, E);
+        assertEquals(1200, d.budget(d.cycle(YearMonth.of(2027, 2))).commitments, E);
+        assertEquals(0, d.budget(d.cycle(YearMonth.of(2027, 3))).commitments, E);
+        assertEquals(LocalDate.of(2027, 3, 1), reg.nextYearlyDue(LocalDate.of(2026, 12, 9)));
+        d.deposit(fund, 300, LocalDate.of(2026, 12, 20));
+        d.payCommitment(reg, LocalDate.of(2027, 3, 1));
+        assertEquals(0, d.savedIn(fund), E);
+        Budget feb = d.budget(d.cycle(YearMonth.of(2027, 2)));
+        assertEquals(1200, feb.spent, E);
+        assertEquals(300, feb.extraIncome, E); // ما سُحب من الصندوق يغطي جزءاً من الاستمارة
+        reg.active = false;
+        d.syncYearlyFund();
+        assertEquals(0, fund.target, E);
+    }
+
+    @Test
+    public void loanRemainingTotal() {
+        Commitment c = new Commitment();
+        c.amount = 1500;
+        c.end = YearMonth.of(2027, 6);
+        assertEquals(1500 * 7, c.remainingTotal(YearMonth.of(2026, 12)), E);
+        c.end = null;
+        assertEquals(-1, c.remainingTotal(YearMonth.of(2026, 12)), E);
+    }
+
+    @Test
+    public void zakatAfterOneHijriYearAboveNisab() {
+        Data d = salaryData();
+        d.settings.goldGram = 300; // النصاب 25,500
+        Goal g = new Goal();
+        g.id = 100;
+        g.target = 40000;
+        g.initial = 30000;
+        d.goals.add(g);
+        LocalDate start = LocalDate.of(2026, 12, 9);
+        assertFalse(d.zakatDue(start));
+        assertEquals(start, d.settings.zakatStart);
+        LocalDate end = Data.hawlEnd(start);
+        long days = java.time.temporal.ChronoUnit.DAYS.between(start, end);
+        assertTrue(days >= 354 && days <= 355);
+        assertFalse(d.zakatDue(end.minusDays(1)));
+        assertTrue(d.zakatDue(end));
+        assertEquals(750, d.zakatAmount(), E);
+        d.payZakat(750, end);
+        assertEquals(end, d.settings.zakatStart);
+        // نقصت المدخرات عن النصاب: يُلغى الحول
+        g.initial = 1000;
+        assertFalse(d.zakatDue(end.plusDays(1)));
+        assertNull(d.settings.zakatStart);
+    }
+
+    @Test
+    public void balanceAdjustment() {
+        Data d = salaryData();
+        LocalDate today = LocalDate.now();
+        Budget b = d.budget(d.cycle(today));
+        double expected = b.remaining() + b.reserved;
+        Txn t = d.adjustTo(expected - 2300, today);
+        assertNotNull(t);
+        assertEquals(Txn.ADJUST, t.source);
+        assertEquals(2300, t.amount, E);
+        assertNull(d.adjustTo(expected - 2300, today));
+    }
+
+    @Test
+    public void detectsMonthlySubscriptions() {
+        Data d = salaryData();
+        for (int m = 10; m <= 12; m++) {
+            Txn t = new Txn(29.99, Txn.EXPENSE, Category.BILLS, "SHAHID VIP", at(2026, m, 15, 9));
+            t.source = Txn.SMS;
+            d.add(t);
+        }
+        // المقهى يتكرر عدة مرات في الدورة: ليس اشتراكاً
+        for (int day = 14; day <= 20; day++) {
+            Txn t = new Txn(18, Txn.EXPENSE, Category.FOOD, "STARBUCKS", at(2026, 11, day, 8));
+            t.source = Txn.SMS;
+            d.add(t);
+            Txn u = new Txn(18, Txn.EXPENSE, Category.FOOD, "STARBUCKS", at(2026, 12, day, 8));
+            u.source = Txn.SMS;
+            d.add(u);
+        }
+        java.util.List<Data.Subscription> subs = d.subscriptions(LocalDate.of(2026, 12, 20));
+        assertEquals(1, subs.size());
+        assertEquals("SHAHID VIP", subs.get(0).name);
+        d.dismissedSubs.add(Data.merchantKey("SHAHID VIP"));
+        assertTrue(d.subscriptions(LocalDate.of(2026, 12, 20)).isEmpty());
+    }
+
+    @Test
+    public void newFieldsSurviveBackup() throws Exception {
+        Data d = salaryData();
+        d.settings.goldGram = 310;
+        d.settings.zakatStart = LocalDate.of(2026, 12, 1);
+        d.settings.overtimeGoal = 5;
+        d.settings.requireKey = true;
+        String key = d.settings.bankKey();
+        Goal g = new Goal();
+        g.id = 5;
+        g.name = "العرس";
+        g.target = 20000;
+        g.monthly = 2250;
+        Goal.Item it = new Goal.Item();
+        it.name = "القاعة";
+        it.estimate = 6000;
+        it.paid = 1000;
+        g.items.add(it);
+        d.goals.add(g);
+        Commitment c = new Commitment();
+        c.id = 6;
+        c.yearly = true;
+        c.dueMonth = 7;
+        d.commitments.add(c);
+        Txn t = new Txn(20, Txn.EXPENSE, Category.FOOD, "x", at(2026, 12, 20, 9));
+        t.cash = true;
+        d.add(t);
+        d.learnMerchant("SASCO Station", Category.FUEL);
+        d.dismissedSubs.add("shahid");
+        Data r = Data.fromJson(d.toJsonString());
+        assertEquals(310, r.settings.goldGram, E);
+        assertEquals(LocalDate.of(2026, 12, 1), r.settings.zakatStart);
+        assertEquals(5, r.settings.overtimeGoal);
+        assertTrue(r.settings.requireKey);
+        assertEquals(key, r.settings.bankKey());
+        assertEquals(2250, r.goals.get(0).monthly, E);
+        assertEquals("القاعة", r.goals.get(0).items.get(0).name);
+        assertEquals(1000, r.goals.get(0).itemsPaid(), E);
+        assertTrue(r.commitments.get(0).yearly);
+        assertEquals(7, r.commitments.get(0).dueMonth);
+        assertTrue(r.txns.get(0).cash);
+        assertEquals(Long.valueOf(Category.FUEL), r.merchantCats.get(Data.merchantKey("SASCO Station")));
+        assertTrue(r.dismissedSubs.contains("shahid"));
+    }
+
+    @Test
+    public void oldBackupGetsCashCategory() throws Exception {
+        Data d = salaryData();
+        d.categories.removeIf(c -> c.id == Category.CASH);
+        Data r = Data.fromJson(d.toJsonString());
+        assertEquals(Category.CASH, r.category(Category.CASH).id);
     }
 }

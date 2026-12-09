@@ -10,11 +10,11 @@ import java.util.List;
 public final class Category {
     // معرّفات ثابتة للفئات الافتراضية (يستخدمها محلل الرسائل)
     public static final long GROCERY = 1, FOOD = 2, FUEL = 3, BILLS = 4, CAR = 5, HOME = 6,
-            HEALTH = 7, SHOPPING = 8, FAMILY = 9, DEBTS = 10, OTHER = 11, SAVING = 12, INCOME = 13;
+            HEALTH = 7, SHOPPING = 8, FAMILY = 9, DEBTS = 10, OTHER = 11, SAVING = 12, INCOME = 13, CASH = 14;
 
     /** أسماء الأيقونات (تُحوَّل إلى موارد في Icons) */
     public static final String[] ICONS = {"cart", "cup", "fuel", "bolt", "car", "home", "heart", "bag",
-            "family", "hand", "dots", "gift", "book", "plane", "phone", "wallet", "goal", "repeat"};
+            "family", "hand", "dots", "gift", "book", "plane", "phone", "wallet", "goal", "repeat", "money"};
     /** عدد الألوان في لوحة المربعات */
     public static final int COLORS = 9;
 
@@ -46,8 +46,14 @@ public final class Category {
         l.add(new Category(SHOPPING, "تسوق", "bag", 3, 0));
         l.add(new Category(FAMILY, "عائلة", "family", 6, 0));
         l.add(new Category(DEBTS, "ديون وسلف", "hand", 4, 0));
+        l.add(cash());
         l.add(new Category(OTHER, "أخرى", "dots", 8, 0));
         return l;
+    }
+
+    /** سحب نقدي من الصراف: يُحسب مصروفاً عند السحب، وما يُدفع منه نقداً لا يُحسب مرة ثانية */
+    public static Category cash() {
+        return new Category(CASH, "سحب نقدي", "money", 0, 0);
     }
 
     public JSONObject toJson() throws JSONException {

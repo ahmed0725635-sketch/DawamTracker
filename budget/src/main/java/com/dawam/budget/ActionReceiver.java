@@ -22,6 +22,11 @@ public class ActionReceiver extends BroadcastReceiver {
     static final String A_MORNING = "com.dawam.budget.MORNING";
     static final String A_EVENING = "com.dawam.budget.EVENING";
     static final String A_DELETE = "com.dawam.budget.DELETE";
+    static final String A_PLAN = "com.dawam.budget.DEPOSIT_PLAN";
+    /** رسالة بنك رُبطت خطأً بالتزام أو إيداع بنفس المبلغ: تُسجَّل مصروفاً مستقلاً */
+    static final String A_UNLINK = "com.dawam.budget.UNLINK";
+    static final String X_LINKED = "linked", X_AMOUNT = "amount", X_NOTE = "note", X_CATEGORY = "category",
+            X_TIME = "time";
     static final int MORNING_MINUTE = 9 * 60;
 
     @Override
@@ -43,6 +48,28 @@ public class ActionReceiver extends BroadcastReceiver {
                 }
                 Notifier.cancelTxn(c, id);
                 break;
+            case A_PLAN: {
+                Data d = Store.get(c);
+                double total = d.depositPlan(d.cycle(LocalDate.now()), LocalDate.now());
+                if (total > 0) {
+                    Store.save(c);
+                    Toast.makeText(c, "أُودع " + Money.sar(total) + " في أهدافك", Toast.LENGTH_LONG).show();
+                }
+                Notifier.cancel(c, Notifier.ID_PAYDAY);
+                break;
+            }
+            case A_UNLINK: {
+                Data d = Store.get(c);
+                Txn t = d.unlinkSms(i.getLongExtra(X_LINKED, 0), i.getDoubleExtra(X_AMOUNT, 0),
+                        i.getStringExtra(X_NOTE), i.getLongExtra(X_CATEGORY, Category.OTHER),
+                        i.getLongExtra(X_TIME, System.currentTimeMillis()));
+                Notifier.cancel(c, Notifier.ID_LINKED);
+                if (t != null) {
+                    Store.save(c);
+                    Notifier.captured(c, t, Alerts.afterExpense(c, t));
+                }
+                break;
+            }
             default:
         }
         schedule(c);
@@ -61,7 +88,17 @@ public class ActionReceiver extends BroadcastReceiver {
             Notifier.dues(c, "تم خصم التزامات اليوم", paid);
         }
         Budget b = d.budget(d.cycle(today));
-        if (today.equals(b.cycle.start)) Notifier.payday(c, b);
+        if (today.equals(b.cycle.start)) {
+            Notifier.payday(c, b);
+            Cycle prev = b.cycle.prev(d.settings.payday);
+            if (d.settings.cycleSummary && !d.txnsIn(prev).isEmpty()) {
+                Notifier.summary(c, "ملخص " + prev.label(), Insights.summary(d, prev));
+            }
+        }
+        // الزكاة: تنبيه عند حولان الحول، مرة كل أسبوع حتى يُسجَّل الدفع
+        LocalDate hawl = d.settings.zakatStart;
+        boolean changed = d.zakatDue(today) && remindZakat(c, d, today);
+        if (changed || !java.util.Objects.equals(hawl, d.settings.zakatStart)) Store.save(c);
         // ما يستحق غداً (قد يقع في الدورة التالية إن كان الغد يوم الراتب)
         LocalDate tomorrow = today.plusDays(1);
         Budget nb = d.budget(d.cycle(tomorrow));
@@ -70,6 +107,14 @@ public class ActionReceiver extends BroadcastReceiver {
             if (!due.paid && due.date.equals(tomorrow) && due.commitment.remind) soon.add(due.commitment);
         }
         if (!soon.isEmpty()) Notifier.dues(c, "التزامات تُستحق غداً", soon);
+    }
+
+    private static boolean remindZakat(Context c, Data d, LocalDate today) {
+        LocalDate last = d.settings.zakatNotified;
+        if (last != null && today.isBefore(last.plusDays(7))) return false;
+        d.settings.zakatNotified = today;
+        Notifier.zakat(c, d.zakatAmount(), d.totalSaved());
+        return true;
     }
 
     static void evening(Context c) {

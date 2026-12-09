@@ -25,6 +25,10 @@ public final class Data {
     public final Map<YearMonth, Double> overtimeCache = new HashMap<>();
     /** رسائل البنك التي سبق تسجيلها أو تجاهلها */
     public final List<String> seenSms = new ArrayList<>();
+    /** فئة اختارها المستخدم لتاجر معيّن، تُستخدم تلقائياً في المرات القادمة */
+    public final Map<String, Long> merchantCats = new HashMap<>();
+    /** اشتراكات مقترحة رفضها المستخدم */
+    public final List<String> dismissedSubs = new ArrayList<>();
     private long lastId;
 
     public static Data fresh() {
@@ -137,7 +141,38 @@ public final class Data {
         Txn t = new Txn(c.amount, Txn.EXPENSE, c.category, c.name, Txn.millis(date));
         t.source = Txn.COMMITMENT;
         t.ref = c.id;
-        return add(t);
+        add(t);
+        fundYearly(c, date);
+        return t;
+    }
+
+    /** الالتزام السنوي يُموَّل مما ادُّخر له شهرياً في «المصاريف السنوية» */
+    private void fundYearly(Commitment c, LocalDate date) {
+        if (!c.yearly) return;
+        Goal fund = yearlyFund(false);
+        if (fund == null) return;
+        double take = Math.min(c.amount, savedIn(fund));
+        if (take > 0.004) {
+            Txn w = withdraw(fund, take, date);
+            w.note = "من المصاريف السنوية: " + c.name;
+        }
+    }
+
+    /**
+     * رسالة بنك سُجّلت مصروفاً قبل موعد الالتزام بأيام قليلة وبنفس المبلغ: تُحوَّل إلى دفعة الالتزام
+     * بدلاً من تسجيل الالتزام مرة ثانية.
+     */
+    private Txn smsMatching(double amount, LocalDate around, int days, Cycle within) {
+        Txn best = null;
+        for (Txn t : txns) {
+            if (t.source != Txn.SMS || t.type != Txn.EXPENSE || t.ref != 0) continue;
+            if (Math.abs(t.amount - amount) > 0.005) continue;
+            LocalDate d = t.date();
+            if (Math.abs(java.time.temporal.ChronoUnit.DAYS.between(around, d)) > days) continue;
+            if (within != null && !within.contains(d)) continue;
+            if (best == null || t.time > best.time) best = t;
+        }
+        return best;
     }
 
     /**
@@ -150,7 +185,16 @@ public final class Data {
         int n = 0;
         for (Budget.Due d : b.dues) {
             if (!d.paid && !d.date.isAfter(today)) {
-                payCommitment(d.commitment, d.date);
+                Txn sms = smsMatching(d.commitment.amount, d.date, LINK_DAYS, b.cycle);
+                if (sms != null) {
+                    sms.source = Txn.COMMITMENT;
+                    sms.ref = d.commitment.id;
+                    sms.category = d.commitment.category;
+                    sms.note = d.commitment.name;
+                    fundYearly(d.commitment, sms.date());
+                } else {
+                    payCommitment(d.commitment, d.date);
+                }
                 n++;
             }
         }
@@ -162,7 +206,19 @@ public final class Data {
         Txn t = new Txn(amount, Txn.SAVING, Category.SAVING, g.name, Txn.millis(date));
         t.source = Txn.GOAL;
         t.ref = g.id;
+        absorbSms(t, date);
         return add(t);
+    }
+
+    /**
+     * إذا سُجّلت حوالة الادخار أو سداد الدين من رسالة البنك قبل قليل كمصروف بنفس المبلغ، تُحذف تلك
+     * الحركة وتُنقل بصمتها إلى الحركة الجديدة حتى لا يُخصم المبلغ مرتين.
+     */
+    private void absorbSms(Txn t, LocalDate date) {
+        Txn sms = smsMatching(t.amount, date, 3, null);
+        if (sms == null) return;
+        t.smsKey = sms.smsKey;
+        removeTxn(sms.id);
     }
 
     /** سحب من هدف (يعود دخلاً إضافياً للدورة) */
@@ -189,6 +245,7 @@ public final class Data {
                 (out ? "سداد لـ " : "استلام من ") + d.person, Txn.millis(date));
         t.source = Txn.DEBT;
         t.ref = d.id;
+        if (out) absorbSms(t, date);
         add(t);
     }
 
@@ -209,24 +266,358 @@ public final class Data {
         while (seenSms.size() > 600) seenSms.remove(0);
     }
 
-    /**
-     * يسجّل رسالة بنك تلقائياً إن لم تُسجَّل من قبل.
-     * يتجاهل أيضاً نفس المبلغ إذا سُجّل تلقائياً خلال 5 دقائق (نفس العملية من الرسالة ومن إشعار تطبيق البنك).
-     */
+    /** نتيجة استقبال رسالة بنك */
+    public static final class Capture {
+        public static final int ADDED = 0, DUPLICATE = 1, LINKED = 2;
+        public int status;
+        /** الحركة المسجلة أو المرتبطة */
+        public Txn txn;
+        /** وصف الربط بالعربية (للإشعار) */
+        public String linkedTo = "";
+
+        Capture(int status, Txn txn, String linkedTo) {
+            this.status = status;
+            this.txn = txn;
+            this.linkedTo = linkedTo;
+        }
+    }
+
+    /** المدى بالأيام لربط رسالة البنك بالتزام بنفس المبلغ */
+    static final int LINK_DAYS = 5;
+
+    /** للتوافق مع الاستدعاءات القديمة: الحركة الجديدة أو null */
     public Txn addSms(SmsParser.Result r, String key, long time) {
-        if (seenSms.contains(key)) return null;
+        Capture c = capture(r, key, time);
+        return c.status == Capture.ADDED ? c.txn : null;
+    }
+
+    /**
+     * يستقبل رسالة بنك:
+     * يتجاهلها إن سُجّلت من قبل (أو نفس المبلغ من إشعار البنك خلال 5 دقائق)،
+     * ويربطها بإيداع هدف أو سداد دين أو التزام بنفس المبلغ بدلاً من خصمه مرتين،
+     * وإلا يسجّلها مصروفاً بالفئة التي اختارها المستخدم لنفس التاجر سابقاً.
+     */
+    public Capture capture(SmsParser.Result r, String key, long time) {
+        if (seenSms.contains(key)) return new Capture(Capture.DUPLICATE, null, "");
         for (Txn t : txns) {
             if (t.source == Txn.SMS && Math.abs(t.amount - r.amount) < 0.005 && Math.abs(t.time - time) < 5 * 60_000L) {
                 markSeen(key);
-                return null;
+                return new Capture(Capture.DUPLICATE, t, "");
             }
         }
         markSeen(key);
-        Txn t = new Txn(r.amount, Txn.EXPENSE, r.category,
-                r.merchant.isEmpty() ? r.kind : r.merchant, time);
+        LocalDate day = Txn.dateOf(time);
+
+        // إيداع في هدف أو سداد دين سُجّل في التطبيق بنفس المبلغ
+        for (Txn t : txns) {
+            boolean goal = t.source == Txn.GOAL && t.type == Txn.SAVING;
+            boolean debt = t.source == Txn.DEBT && t.type == Txn.EXPENSE;
+            if (!goal && !debt) continue;
+            if (!t.smsKey.isEmpty() || Math.abs(t.amount - r.amount) > 0.005) continue;
+            if (Math.abs(java.time.temporal.ChronoUnit.DAYS.between(t.date(), day)) > 3) continue;
+            t.smsKey = key;
+            return new Capture(Capture.LINKED, t, goal ? "إيداع في «" + t.note + "»" : t.note);
+        }
+
+        // التزام بنفس المبلغ يُستحق قريباً أو سُجّل قريباً
+        java.util.LinkedHashSet<Cycle> cycles = new java.util.LinkedHashSet<>();
+        cycles.add(cycle(day));
+        cycles.add(cycle(day.minusDays(LINK_DAYS)));
+        cycles.add(cycle(day.plusDays(LINK_DAYS)));
+        for (Cycle c : cycles) {
+            Budget b = budget(c);
+            for (Budget.Due due : b.dues) {
+                Commitment cm = due.commitment;
+                if (Math.abs(cm.amount - r.amount) > 0.005) continue;
+                if (Math.abs(java.time.temporal.ChronoUnit.DAYS.between(due.date, day)) > LINK_DAYS) continue;
+                if (due.paid) {
+                    for (Txn t : txns) {
+                        if (t.source == Txn.COMMITMENT && t.ref == cm.id && c.contains(t.date()) && t.smsKey.isEmpty()) {
+                            t.smsKey = key;
+                            return new Capture(Capture.LINKED, t, "الالتزام «" + cm.name + "»");
+                        }
+                    }
+                    continue;
+                }
+                Txn t = payCommitment(cm, c.contains(day) ? day : due.date);
+                t.smsKey = key;
+                return new Capture(Capture.LINKED, t, "الالتزام «" + cm.name + "»");
+            }
+        }
+
+        Long learned = r.merchant.isEmpty() ? null : merchantCats.get(merchantKey(r.merchant));
+        long cat = learned != null && category(learned).id == learned ? learned : r.category;
+        Txn t = new Txn(r.amount, Txn.EXPENSE, cat, r.merchant.isEmpty() ? r.kind : r.merchant, time);
         t.source = Txn.SMS;
         t.smsKey = key;
+        return new Capture(Capture.ADDED, add(t), "");
+    }
+
+    /**
+     * المستخدم أكّد أن رسالة البنك ليست الالتزام أو الإيداع الذي رُبطت به: تُسجَّل مصروفاً مستقلاً،
+     * وتبقى بصمتها محفوظة حتى لا تتكرر.
+     */
+    public Txn unlinkSms(long linkedId, double amount, String note, long category, long time) {
+        if (amount <= 0) return null;
+        for (Txn t : txns) {
+            if (t.id == linkedId) {
+                if (t.smsKey.isEmpty()) return null; // سبق التراجع عن الربط
+                t.smsKey = "";
+            }
+        }
+        Long learned = note == null ? null : merchantCats.get(merchantKey(note));
+        long cat = learned != null && category(learned).id == learned ? learned : category;
+        Txn t = new Txn(amount, Txn.EXPENSE, category(cat).id, note == null ? "" : note, time);
+        t.source = Txn.SMS;
         return add(t);
+    }
+
+    /** اسم التاجر بصيغة موحّدة لتذكّر فئته */
+    public static String merchantKey(String merchant) {
+        if (merchant == null) return "";
+        String k = Money.westernDigits(merchant).toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[0-9*#.,،:;\\-_/]+", " ").replaceAll("\\s+", " ").trim();
+        return k.length() > 40 ? k.substring(0, 40) : k;
+    }
+
+    /** يتذكر فئة التاجر عندما يغيّرها المستخدم */
+    public void learnMerchant(String merchant, long category) {
+        String k = merchantKey(merchant);
+        if (k.length() < 2) return;
+        merchantCats.put(k, category);
+        if (merchantCats.size() > 400) merchantCats.remove(merchantCats.keySet().iterator().next());
+    }
+
+    /* ------------------------- الكاش ------------------------- */
+
+    /** الكاش المتبقي معك = ما سُحب من الصراف − ما دُفع نقداً منه */
+    public double cashBalance() {
+        double s = 0;
+        for (Txn t : txns) {
+            if (t.type != Txn.EXPENSE) continue;
+            if (t.cash) s -= t.amount;
+            else if (t.category == Category.CASH) s += t.amount;
+        }
+        return Math.max(0, s);
+    }
+
+    /* ------------------------- خطة الادخار ------------------------- */
+
+    /** سطر في خطة إيداع يوم الراتب */
+    public static final class PlanLine {
+        public final Goal goal;
+        /** المخطط لهذه الدورة (الشهري + الأوفر تايم إن كان لهذا الهدف) */
+        public final double planned;
+        /** ما أُودع فعلاً في هذه الدورة */
+        public final double done;
+        public final double overtime;
+
+        PlanLine(Goal goal, double planned, double done, double overtime) {
+            this.goal = goal;
+            this.planned = planned;
+            this.done = done;
+            this.overtime = overtime;
+        }
+
+        /** الباقي إيداعه */
+        public double rest() {
+            return Math.max(0, planned - done);
+        }
+    }
+
+    /** الإيداع الشهري لهدف (هدف المصاريف السنوية يُحسب من الالتزامات السنوية) */
+    public double monthlyOf(Goal g) {
+        if (g.isYearlyFund()) return Math.ceil(yearlyTotal() / 12.0);
+        return g.monthly;
+    }
+
+    public double depositedIn(Goal g, Cycle c) {
+        double s = 0;
+        for (Txn t : txns) {
+            if (t.source == Txn.GOAL && t.ref == g.id && t.type == Txn.SAVING && c.contains(t.date())) s += t.amount;
+        }
+        return s;
+    }
+
+    /** خطة الإيداع لهذه الدورة: لكل هدف إيداعه الشهري، والأوفر تايم للهدف المختار */
+    public List<PlanLine> plan(Cycle c) {
+        List<PlanLine> l = new ArrayList<>();
+        double ot = budget(c).overtime;
+        for (Goal g : goals) {
+            double m = monthlyOf(g);
+            double o = settings.overtimeGoal == g.id ? ot : 0;
+            if (m + o <= 0) continue;
+            double planned = m + o;
+            if (!g.isYearlyFund()) {
+                // لا تتجاوز ما بقي للهدف قبل إيداعات هذه الدورة
+                planned = Math.min(planned, Math.max(0, g.target - (savedIn(g) - depositedIn(g, c))));
+            }
+            if (planned <= 0.004) continue;
+            l.add(new PlanLine(g, planned, depositedIn(g, c), Math.min(o, planned)));
+        }
+        return l;
+    }
+
+    public static double planRest(List<PlanLine> plan) {
+        double s = 0;
+        for (PlanLine p : plan) s += p.rest();
+        return s;
+    }
+
+    /** يودع الباقي من خطة الدورة؛ يعيد المجموع */
+    public double depositPlan(Cycle c, LocalDate date) {
+        double total = 0;
+        for (PlanLine p : plan(c)) {
+            double r = Math.round(p.rest() * 100) / 100.0;
+            if (r <= 0.004) continue;
+            deposit(p.goal, r, date);
+            total += r;
+        }
+        return total;
+    }
+
+    /* ------------------------- الالتزامات السنوية ------------------------- */
+
+    public double yearlyTotal() {
+        double s = 0;
+        for (Commitment c : commitments) if (c.yearly && c.active) s += c.amount;
+        return s;
+    }
+
+    /** هدف «المصاريف السنوية» الذي يُدّخر فيه للالتزامات السنوية */
+    public Goal yearlyFund(boolean create) {
+        for (Goal g : goals) if (g.isYearlyFund()) return g;
+        if (!create) return null;
+        Goal g = new Goal();
+        g.id = nextId();
+        g.name = "المصاريف السنوية";
+        g.icon = "repeat";
+        g.color = 7;
+        g.system = Goal.SYSTEM_YEARLY;
+        goals.add(g);
+        return g;
+    }
+
+    /** يحدّث هدف المصاريف السنوية بعد تعديل الالتزامات */
+    public void syncYearlyFund() {
+        double total = yearlyTotal();
+        Goal g = yearlyFund(total > 0);
+        if (g != null) g.target = total;
+    }
+
+    /* ------------------------- الزكاة ------------------------- */
+
+    /** نهاية الحول: سنة هجرية بعد بلوغ النصاب */
+    public static LocalDate hawlEnd(LocalDate start) {
+        return LocalDate.from(java.time.chrono.HijrahDate.from(start).plus(1, java.time.temporal.ChronoUnit.YEARS));
+    }
+
+    /**
+     * يتابع الحول: يبدأ عند بلوغ المدخرات النصاب، ويُلغى إن نقصت عنه.
+     *
+     * @return true إذا حال الحول (تجب الزكاة)
+     */
+    public boolean zakatDue(LocalDate today) {
+        double nisab = settings.nisab();
+        if (nisab <= 0) return false;
+        if (totalSaved() < nisab) {
+            settings.zakatStart = null;
+            return false;
+        }
+        if (settings.zakatStart == null) settings.zakatStart = today;
+        return !today.isBefore(hawlEnd(settings.zakatStart));
+    }
+
+    public double zakatAmount() {
+        return Math.round(totalSaved() * 2.5) / 100.0;
+    }
+
+    /** دفع الزكاة: يُسجَّل مصروفاً ويبدأ حول جديد */
+    public Txn payZakat(double amount, LocalDate date) {
+        Txn t = add(new Txn(amount, Txn.EXPENSE, Category.OTHER, "زكاة المال", Txn.millis(date)));
+        settings.zakatStart = date;
+        settings.zakatNotified = null;
+        return t;
+    }
+
+    /* ------------------------- تسوية الرصيد ------------------------- */
+
+    /**
+     * يطابق التطبيق مع رصيد حساب الراتب الفعلي (بدون المدخرات): الفرق يُسجَّل حركة تسوية.
+     *
+     * @return الحركة أو null إن لم يوجد فرق
+     */
+    public Txn adjustTo(double bankBalance, LocalDate today) {
+        Budget b = budget(cycle(today));
+        double expected = b.remaining() + b.reserved;
+        double diff = Math.round((expected - bankBalance) * 100) / 100.0;
+        if (Math.abs(diff) < 1) return null;
+        Txn t = diff > 0
+                ? new Txn(diff, Txn.EXPENSE, Category.OTHER, "تسوية: مصاريف سابقة غير مسجلة", Txn.millis(java.time.LocalDateTime.now()))
+                : new Txn(-diff, Txn.INCOME, Category.INCOME, "تسوية الرصيد", Txn.millis(java.time.LocalDateTime.now()));
+        t.source = Txn.ADJUST;
+        return add(t);
+    }
+
+    /* ------------------------- الاشتراكات المتكررة ------------------------- */
+
+    /** اشتراك مقترح: نفس التاجر بنفس المبلغ تقريباً في دورتين أو أكثر من آخر 3 دورات */
+    public static final class Subscription {
+        public String name;
+        public double amount;
+        public long category;
+        public int day;
+        public int cycles;
+    }
+
+    public List<Subscription> subscriptions(LocalDate today) {
+        Cycle cur = cycle(today);
+        Cycle[] cs = {cur, cur.prev(settings.payday), cur.prev(settings.payday).prev(settings.payday)};
+        Map<String, List<Txn>> by = new HashMap<>();
+        for (Txn t : txns) {
+            if (t.type != Txn.EXPENSE || t.cash || t.note.isEmpty()) continue;
+            if (t.source != Txn.SMS && t.source != Txn.MANUAL) continue;
+            if (t.category == Category.CASH || t.category == Category.FUEL || t.category == Category.GROCERY) continue;
+            boolean in = false;
+            for (Cycle c : cs) in |= c.contains(t.date());
+            if (!in) continue;
+            by.computeIfAbsent(merchantKey(t.note), k -> new ArrayList<>()).add(t);
+        }
+        List<Subscription> out = new ArrayList<>();
+        for (Map.Entry<String, List<Txn>> e : by.entrySet()) {
+            if (e.getKey().length() < 2 || dismissedSubs.contains(e.getKey())) continue;
+            List<Txn> l = e.getValue();
+            l.sort((x, y) -> Long.compare(y.time, x.time));
+            Txn last = l.get(0);
+            int hits = 0;
+            boolean frequent = false;
+            for (Cycle c : cs) {
+                int inCycle = 0;
+                for (Txn t : l) if (c.contains(t.date())) inCycle++;
+                frequent |= inCycle > 1; // الاشتراك يُدفع مرة في الدورة، أما المقهى المتكرر فليس اشتراكاً
+                for (Txn t : l) {
+                    if (c.contains(t.date()) && Math.abs(t.amount - last.amount) <= Math.max(1, last.amount * 0.02)) {
+                        hits++;
+                        break;
+                    }
+                }
+            }
+            if (hits < 2 || frequent) continue;
+            boolean known = false;
+            for (Commitment c : commitments) {
+                if (merchantKey(c.name).equals(e.getKey()) || Math.abs(c.amount - last.amount) < 0.005) known = true;
+            }
+            if (known) continue;
+            Subscription s = new Subscription();
+            s.name = last.note;
+            s.amount = last.amount;
+            s.category = last.category;
+            s.day = last.date().getDayOfMonth();
+            s.cycles = hits;
+            out.add(s);
+        }
+        out.sort((x, y) -> Double.compare(y.amount, x.amount));
+        return out;
     }
 
     /* ------------------------- JSON ------------------------- */
@@ -256,6 +647,12 @@ public final class Data {
         a = new JSONArray();
         for (String s : seenSms) a.put(s);
         o.put("seenSms", a);
+        JSONObject mc = new JSONObject();
+        for (Map.Entry<String, Long> e : merchantCats.entrySet()) mc.put(e.getKey(), e.getValue());
+        o.put("merchantCats", mc);
+        a = new JSONArray();
+        for (String s : dismissedSubs) a.put(s);
+        o.put("dismissedSubs", a);
         return o;
     }
 
@@ -295,6 +692,23 @@ public final class Data {
         }
         a = o.optJSONArray("seenSms");
         if (a != null) for (int i = 0; i < a.length(); i++) d.seenSms.add(a.optString(i));
+        JSONObject mc = o.optJSONObject("merchantCats");
+        if (mc != null) {
+            for (java.util.Iterator<String> it = mc.keys(); it.hasNext(); ) {
+                String k = it.next();
+                d.merchantCats.put(k, mc.optLong(k, Category.OTHER));
+            }
+        }
+        a = o.optJSONArray("dismissedSubs");
+        if (a != null) for (int i = 0; i < a.length(); i++) d.dismissedSubs.add(a.optString(i));
+        // فئة «سحب نقدي» أُضيفت لاحقاً
+        boolean hasCash = false;
+        for (Category c : d.categories) hasCash |= c.id == Category.CASH;
+        if (!hasCash) {
+            int at = d.categories.size();
+            for (int i = 0; i < d.categories.size(); i++) if (d.categories.get(i).id == Category.OTHER) at = i;
+            d.categories.add(at, Category.cash());
+        }
         for (Txn t : d.txns) d.lastId = Math.max(d.lastId, t.id);
         return d;
     }

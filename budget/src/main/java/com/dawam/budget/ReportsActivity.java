@@ -13,7 +13,9 @@ import java.time.LocalDate;
 import java.util.List;
 
 /** التقارير: ملخص أي دورة، توزيع الفئات، مقارنة آخر الدورات، كل الحركات، والتصدير */
-public class ReportsActivity extends Activity {
+public class ReportsActivity extends BaseActivity {
+    /** يفتح التقارير على الدورة السابقة (من إشعار ملخص نهاية الدورة) */
+    static final String EXTRA_PREV = "prev";
     private Ui ui;
     private Cycle cycle;
 
@@ -22,7 +24,9 @@ public class ReportsActivity extends Activity {
         super.onCreate(b);
         setTitle("التقارير");
         ui = new Ui(this);
-        cycle = Store.get(this).cycle(LocalDate.now());
+        Data d = Store.get(this);
+        cycle = d.cycle(LocalDate.now());
+        if (getIntent().getBooleanExtra(EXTRA_PREV, false)) cycle = cycle.prev(d.settings.payday);
     }
 
     @Override
@@ -80,6 +84,7 @@ public class ReportsActivity extends Activity {
         ui.hint(nav, inc.toString());
 
         donut(col, b);
+        insights(col, d);
         bars(col, d);
 
         LinearLayout ex = ui.section(col, "تصدير ومشاركة", R.drawable.ic_share, R.color.t_blue);
@@ -131,6 +136,50 @@ public class ReportsActivity extends Activity {
                     Money.fmt(s.spent), getColor(s.level(Store.get(this).settings.alertPercent) == 2 ? R.color.bad
                             : R.color.text), null);
         }
+    }
+
+    /** أين يذهب مالك: أكثر المتاجر، والصرف حسب أيام الأسبوع (المصاريف اليومية فقط، دون الالتزامات) */
+    private void insights(LinearLayout col, Data d) {
+        List<Insights.Merchant> top = Insights.topMerchants(d, cycle, 5);
+        if (top.isEmpty()) return;
+        LinearLayout c = ui.section(col, "أين يذهب مالك", R.drawable.ic_stat, R.color.t_indigo);
+        ui.label(c, "أكثر المتاجر");
+        for (Insights.Merchant m : top) {
+            Category cat = d.category(m.category);
+            ui.listRow(c, Icons.icon(cat.icon), Icons.color(cat.color), m.name, cat.name + " • " + Ar.ops(m.count),
+                    Money.fmt(m.total), getColor(R.color.text), null);
+        }
+        double[] w = Insights.byWeekday(d, cycle);
+        double max = 0, sum = 0;
+        int top1 = 0;
+        for (int i = 0; i < 7; i++) {
+            sum += w[i];
+            if (w[i] > max) {
+                max = w[i];
+                top1 = i;
+            }
+        }
+        if (max <= 0) return;
+        TextView l = ui.label(c, "الصرف حسب أيام الأسبوع");
+        ((LinearLayout.LayoutParams) l.getLayoutParams()).topMargin = ui.dp(14);
+        for (int i = 0; i < 7; i++) {
+            LinearLayout r = ui.row(c);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            ((LinearLayout.LayoutParams) r.getLayoutParams()).topMargin = ui.dp(6);
+            TextView name = ui.text(r, Insights.WEEKDAYS[i], 13, i == top1 ? R.color.text : R.color.muted);
+            name.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(72), -2));
+            if (i == top1) name.setTypeface(Typeface.DEFAULT_BOLD);
+            android.widget.ProgressBar bar = ui.progress(r, w[i] / max, i == top1 ? R.color.t_orange : R.color.t_indigo,
+                    R.color.divider);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ui.dp(8), 1);
+            lp.setMargins(ui.dp(8), 0, ui.dp(8), 0);
+            bar.setLayoutParams(lp);
+            TextView v = ui.text(r, Money.fmt(w[i]), 13, R.color.text);
+            v.setLayoutParams(new LinearLayout.LayoutParams(ui.dp(64), -2));
+            v.setGravity(Gravity.END);
+        }
+        ui.hint(c, "أكثر يوم تصرف فيه: " + Insights.WEEKDAYS[top1] + " (" + Math.round(max / sum * 100)
+                + "% من مصاريفك اليومية)");
     }
 
     private void bars(LinearLayout col, Data d) {
