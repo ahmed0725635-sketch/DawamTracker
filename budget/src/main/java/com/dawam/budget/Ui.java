@@ -589,6 +589,45 @@ final class Ui {
     }
 
     /**
+     * «كيف دفعت؟»: من الحساب (يُربط برسالة البنك تلقائياً)، أو حركة بنك مسجلة بعينها، أو نقداً من الكاش،
+     * أو (اختياري) مسجّل سابقاً. يعيد holder[0] = الطريقة، والحركة المختارة في bankSel[0].
+     */
+    void payMethod(ViewGroup p, Data d, double amount, boolean allowNone, int[] method, Txn[] bankSel,
+                   java.util.function.Consumer<Double> onAmount) {
+        java.util.List<Txn> banks = d.unlinkedBank(LocalDate.now(), 10);
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        java.util.List<int[]> map = new java.util.ArrayList<>(); // {method, index in banks}
+        labels.add("تحويل أو بطاقة (يُربط بالرسالة تلقائياً)");
+        map.add(new int[]{Data.PAY_ACCOUNT, -1});
+        int pre = 0;
+        for (int k = 0; k < banks.size() && k < 8; k++) {
+            Txn t = banks.get(k);
+            if (pre == 0 && Math.abs(t.amount - amount) < 0.01) pre = labels.size();
+            labels.add("هي حركة البنك: " + Money.sar(t.amount) + " · "
+                    + (t.note.isEmpty() ? "بدون اسم" : t.note) + " · " + dateText(t.date()));
+            map.add(new int[]{Data.PAY_BANK_TXN, k});
+        }
+        labels.add("نقداً من الكاش (معك " + Money.sar(Math.max(0, d.cashBalance())) + ")");
+        map.add(new int[]{Data.PAY_CASH, -1});
+        if (allowNone) {
+            labels.add("سُجّل سابقاً، لا تسجّله مرة ثانية");
+            map.add(new int[]{Data.PAY_NONE, -1});
+        }
+        int[] sel = {pre};
+        Runnable apply = () -> {
+            int[] m = map.get(sel[0]);
+            method[0] = m[0];
+            bankSel[0] = m[1] >= 0 ? banks.get(m[1]) : null;
+            if (bankSel[0] != null && onAmount != null) onAmount.accept(bankSel[0].amount);
+        };
+        apply.run();
+        choiceRow(p, "كيف دفعت؟", labels.toArray(new String[0]), sel, apply);
+        hint(p, banks.isEmpty()
+                ? "إذا دفعت من الكاش الذي سحبته اختر «نقداً» حتى لا يُحسب المبلغ مرتين."
+                : "إذا وصلتك رسالة بنك بهذا الدفع اختر حركتها، وإذا دفعت من كاش سحبته اختر «نقداً»، حتى لا يُحسب مرتين.");
+    }
+
+    /**
      * صف لاختيار شهر (من سنة مضت إلى 4 سنوات قادمة)، مع خيار «بدون» إن كان اختيارياً.
      */
     Button monthRow(ViewGroup p, String label, java.time.YearMonth[] holder, String noneText) {

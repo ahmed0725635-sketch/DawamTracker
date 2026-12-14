@@ -90,14 +90,24 @@ public class DebtsActivity extends BaseActivity {
         Form f = new Form(this, (owe ? "سداد لـ " : "استلام من ") + db.person);
         f.ui.label(f.body, "المبلغ (الباقي " + Money.fmt(db.rest()) + ")");
         EditText amount = f.ui.money(f.body, db.rest());
-        Switch rec = f.ui.toggle(f.body, owe ? "سجّله مصروفاً في هذه الدورة" : "سجّله دخلاً في هذه الدورة", true);
+        int[] method = {Data.PAY_ACCOUNT};
+        Txn[] bank = {null};
+        Switch rec = null;
+        if (owe) {
+            f.ui.payMethod(f.body, d, db.rest(), true, method, bank,
+                    v -> amount.setText(Ui.plain(Math.min(v, db.rest()))));
+        } else {
+            rec = f.ui.toggle(f.body, "سجّله دخلاً في هذه الدورة", true);
+        }
+        Switch fRec = rec;
         f.show("حفظ", () -> {
             double a = Ui.read(amount, -1);
             if (a <= 0) {
                 amount.setError("أدخل المبلغ");
                 return false;
             }
-            d.payDebt(db, a, LocalDate.now(), rec.isChecked());
+            if (owe) d.payDebtWith(db, a, LocalDate.now(), method[0], bank[0]);
+            else d.payDebt(db, a, LocalDate.now(), fRec.isChecked());
             Store.save(this);
             render();
             return true;

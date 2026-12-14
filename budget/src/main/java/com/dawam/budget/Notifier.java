@@ -72,6 +72,8 @@ final class Notifier {
         String title = "سُجّل مصروف " + Money.sar(t.amount);
         String text = t.note + " • " + d.category(t.category).name
                 + "\nالمتبقي " + Money.sar(b.remaining()) + " • باقي لليوم " + Money.sar(b.leftToday(d.txns, LocalDate.now()));
+        if (t.category == Category.CASH)
+            text += "\nما تدفعه من هذا الكاش (التزام أو دين أو مصروف) سجّله «نقداً من الكاش» حتى لا يُحسب مرتين.";
         Intent edit = new Intent(c, AddActivity.class).putExtra(AddActivity.EXTRA_ID, t.id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent pe = PendingIntent.getActivity(c, txnId(t), edit,
@@ -165,6 +167,33 @@ final class Notifier {
         }
         if (list.size() > 1) sb.append("\nالمجموع: ").append(Money.sar(total));
         notify(c, ID_DUE, builder(c, CH_REMIND, title, sb.toString()).build());
+    }
+
+    /** التزامات سُجّلت تلقائياً اليوم، مع زر إن كانت دُفعت من كاش مسحوب */
+    static void duesPaid(Context c, List<Commitment> list, List<Txn> made) {
+        StringBuilder sb = new StringBuilder();
+        double total = 0;
+        List<Long> ids = new java.util.ArrayList<>();
+        for (Txn t : made) {
+            if (sb.length() > 0) sb.append("\n");
+            sb.append("• ").append(t.note).append(": ").append(Money.sar(t.amount));
+            total += t.amount;
+            if (t.smsKey.isEmpty()) ids.add(t.id);
+        }
+        if (made.size() > 1) sb.append("\nالمجموع: ").append(Money.sar(total));
+        if (!ids.isEmpty()) sb.append("\nإذا دفعتها من كاش سحبته اضغط «دفعتها نقداً» حتى لا تُحسب مرتين.");
+        Notification.Builder nb = builder(c, CH_REMIND, "سُجّلت التزامات اليوم", sb.toString());
+        if (!ids.isEmpty()) {
+            long[] arr = new long[ids.size()];
+            for (int k = 0; k < arr.length; k++) arr[k] = ids.get(k);
+            Intent i = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_PAIDCASH)
+                    .putExtra(ActionReceiver.X_IDS, arr);
+            PendingIntent p = PendingIntent.getBroadcast(c, 49, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            nb.addAction(new Notification.Action.Builder(null, "دفعتها نقداً", p).build());
+        }
+        Intent open = new Intent(c, CommitmentsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        nb.setContentIntent(PendingIntent.getActivity(c, 50, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        notify(c, ID_DUE, nb.build());
     }
 
     static void payday(Context c, Budget b) {

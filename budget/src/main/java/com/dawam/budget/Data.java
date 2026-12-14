@@ -349,8 +349,13 @@ public final class Data {
      * @return عدد ما سُجّل
      */
     public int autoPayDue(LocalDate today) {
+        return autoPay(today).size();
+    }
+
+    /** مثل autoPayDue ويعيد الحركات المسجلة */
+    public List<Txn> autoPay(LocalDate today) {
         Budget b = budget(cycle(today));
-        int n = 0;
+        List<Txn> out = new ArrayList<>();
         for (Budget.Due d : b.dues) {
             if (!d.paid && !d.date.isAfter(today)) {
                 Txn sms = smsMatching(d.commitment.amount, d.date, LINK_DAYS, b.cycle);
@@ -360,13 +365,13 @@ public final class Data {
                     sms.category = d.commitment.category;
                     sms.note = d.commitment.name;
                     fundYearly(d.commitment, sms.date());
+                    out.add(sms);
                 } else {
-                    payCommitment(d.commitment, d.date);
+                    out.add(payCommitment(d.commitment, d.date));
                 }
-                n++;
             }
         }
-        return n;
+        return out;
     }
 
     /** إضافة ادخار لهدف (يُخصم من ميزانية الدورة) */
@@ -415,6 +420,115 @@ public final class Data {
         t.ref = d.id;
         if (out) absorbSms(t, date);
         add(t);
+    }
+
+    /* ------------------------- طريقة الدفع (لمنع التكرار) ------------------------- */
+
+    /** كيف دُفع الالتزام أو الدين */
+    public static final int PAY_ACCOUNT = 0, PAY_BANK_TXN = 1, PAY_CASH = 2, PAY_NONE = 3;
+
+    /** حركات بنك سُجّلت مصروفاً ولم تُربط بشيء، قريبة من تاريخ معيّن (الأحدث أولاً) */
+    public List<Txn> unlinkedBank(LocalDate around, int days) {
+        List<Txn> l = new ArrayList<>();
+        for (Txn t : txns) {
+            if (t.source != Txn.SMS || t.type != Txn.EXPENSE || t.ref != 0 || t.goal != 0 || t.cash) continue;
+            if (t.category == Category.CASH) continue;
+            if (Math.abs(java.time.temporal.ChronoUnit.DAYS.between(around, t.date())) > days) continue;
+            l.add(t);
+        }
+        l.sort((a, b) -> Long.compare(b.time, a.time));
+        return l;
+    }
+
+    /** يحوّل حركة بنك مسجلة إلى دفعة التزام أو دين (بدلاً من تسجيل الدفعة مرة ثانية) */
+    private void convert(Txn bank, int source, long ref, long category, String note) {
+        bank.source = source;
+        bank.ref = ref;
+        bank.category = category(category).id;
+        bank.note = note;
+    }
+
+    /**
+     * سداد دين بطريقة محددة.
+     *
+     * @param bank حركة البنك التي كانت السداد (مع PAY_BANK_TXN)
+     * @return حركة السداد أو null
+     */
+    public Txn payDebtWith(Debt d, double amount, LocalDate date, int method, Txn bank) {
+        boolean out = d.direction == Debt.I_OWE;
+        if (method == PAY_BANK_TXN && bank != null && out) {
+            d.paid += Math.min(bank.amount, d.rest());
+            convert(bank, Txn.DEBT, d.id, Category.DEBTS, "سداد لـ " + d.person);
+            return bank;
+        }
+        if (method == PAY_NONE) {
+            payDebt(d, amount, date, false);
+            return null;
+        }
+        if (method == PAY_CASH && out) {
+            double a = Math.min(amount, d.rest());
+            if (a <= 0) return null;
+            d.paid += a;
+            Txn t = new Txn(a, Txn.EXPENSE, Category.DEBTS, "سداد لـ " + d.person, Txn.millis(date));
+            t.source = Txn.DEBT;
+            t.ref = d.id;
+            t.cash = true;
+            return add(t);
+        }
+        payDebt(d, amount, date, true);
+        return null;
+    }
+
+    /** دفعة الالتزام المسجلة في الدورة (أو null) */
+    public Txn commitmentPayment(Commitment c, Cycle cy) {
+        for (Txn t : txns) if (t.source == Txn.COMMITMENT && t.ref == c.id && cy.contains(t.date())) return t;
+        return null;
+    }
+
+    /** يلغي دفعة الالتزام: إن كانت من رسالة بنك تعود مصروفاً عادياً، وإلا تُحذف */
+    public void unpayCommitment(Commitment c, Cycle cy) {
+        Txn t = commitmentPayment(c, cy);
+        if (t == null) return;
+        if (!t.smsKey.isEmpty() && !t.cash) {
+            t.source = Txn.SMS;
+            t.ref = 0;
+        } else {
+            removeTxn(t.id);
+        }
+    }
+
+    /** يسجّل دفع الالتزام في الدورة بطريقة محددة، ويستبدل أي دفعة سابقة له فيها */
+    public Txn payCommitmentWith(Commitment c, Cycle cy, LocalDate date, int method, Txn bank) {
+        unpayCommitment(c, cy);
+        if (method == PAY_BANK_TXN && bank != null) {
+            convert(bank, Txn.COMMITMENT, c.id, c.category, c.name);
+            fundYearly(c, bank.date());
+            return bank;
+        }
+        if (method == PAY_ACCOUNT) {
+            Txn sms = smsMatching(c.amount, date, LINK_DAYS, cy);
+            if (sms != null) {
+                convert(sms, Txn.COMMITMENT, c.id, c.category, c.name);
+                fundYearly(c, sms.date());
+                return sms;
+            }
+        }
+        Txn t = payCommitment(c, date);
+        t.cash = method == PAY_CASH;
+        return t;
+    }
+
+    /** دفعات التزامات سُجّلت تلقائياً ثم تبيّن أنها دُفعت نقداً من الكاش */
+    public int markCash(long[] ids) {
+        int n = 0;
+        for (long id : ids) {
+            Txn t = txn(id);
+            if (t != null && t.type == Txn.EXPENSE && t.smsKey.isEmpty() && !t.cash) {
+                t.cash = true;
+                n++;
+            }
+        }
+        return n;
     }
 
     public double debtsTotal(int direction) {

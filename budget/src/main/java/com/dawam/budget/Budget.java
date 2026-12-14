@@ -195,6 +195,7 @@ public final class Budget {
                     if (t.cash) {
                         // دُفع من كاش سُحب سابقاً: السحب حُسب مصروفاً، فيُنقل من فئة «سحب نقدي» إلى فئته
                         b.cashSpent += t.amount;
+                        if (t.source == Txn.COMMITMENT) paidCommitments.add(t.ref);
                         break;
                     }
                     b.spent += t.amount;

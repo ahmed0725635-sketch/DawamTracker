@@ -26,6 +26,8 @@ public class ActionReceiver extends BroadcastReceiver {
     /** رسالة بنك رُبطت خطأً بالتزام أو إيداع بنفس المبلغ: تُسجَّل مصروفاً مستقلاً */
     static final String A_UNLINK = "com.dawam.budget.UNLINK";
     static final String A_SETCAT = "com.dawam.budget.SET_CATEGORY";
+    static final String A_PAIDCASH = "com.dawam.budget.PAID_CASH";
+    static final String X_IDS = "ids";
     static final String A_SURPLUS = "com.dawam.budget.DEPOSIT_SURPLUS";
     static final String A_FAV = "com.dawam.budget.ADD_FAVORITE";
     static final String X_FAV = "fav";
@@ -60,6 +62,16 @@ public class ActionReceiver extends BroadcastReceiver {
                     Toast.makeText(c, "أُودع " + Money.sar(total) + " في أهدافك", Toast.LENGTH_LONG).show();
                 }
                 Notifier.cancel(c, Notifier.ID_PAYDAY);
+                break;
+            }
+            case A_PAIDCASH: {
+                Data d = Store.get(c);
+                int n = d.markCash(i.getLongArrayExtra(X_IDS) == null ? new long[0] : i.getLongArrayExtra(X_IDS));
+                if (n > 0) {
+                    Store.save(c);
+                    Toast.makeText(c, "سُجّلت كمدفوعة من الكاش، ولن تُخصم مرتين", Toast.LENGTH_LONG).show();
+                }
+                Notifier.cancel(c, Notifier.ID_DUE);
                 break;
             }
             case A_SETCAT: {
@@ -124,9 +136,9 @@ public class ActionReceiver extends BroadcastReceiver {
         Budget before = d.budget(d.cycle(today));
         List<Commitment> paid = before.dueUnpaid(today);
         if (!paid.isEmpty()) {
-            d.autoPayDue(today);
+            List<Txn> made = d.autoPay(today);
             Store.save(c);
-            Notifier.dues(c, "تم خصم التزامات اليوم", paid);
+            Notifier.duesPaid(c, paid, made);
         }
         Budget b = d.budget(d.cycle(today));
         if (today.equals(b.cycle.start)) newCycle(c, d, b.cycle);

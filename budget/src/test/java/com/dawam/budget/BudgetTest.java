@@ -642,6 +642,106 @@ public class BudgetTest {
         assertEquals(10250, r.budget(r.cycle(YearMonth.of(2026, 12))).salary, E);
     }
 
+    /* ---------------- طريقة الدفع: تحويل مسجل أو كاش، دون احتساب مرتين ---------------- */
+
+    @Test
+    public void debtPaidByTransferOfDifferentAmountIsCountedOnce() {
+        Data d = salaryData();
+        Debt debt = new Debt();
+        debt.id = 80;
+        debt.person = "عبدوش";
+        debt.amount = 800;
+        d.debts.add(debt);
+        // حوّل 700 فقط، فسُجّلت الحوالة مصروفاً من رسالة البنك
+        assertEquals(Data.Capture.ADDED, d.capture(sms(700, "TRANSFER"), "d1", at(2026, 12, 14, 10)).status);
+        java.util.List<Txn> banks = d.unlinkedBank(LocalDate.of(2026, 12, 14), 10);
+        assertEquals(1, banks.size());
+        d.payDebtWith(debt, 800, LocalDate.of(2026, 12, 14), Data.PAY_BANK_TXN, banks.get(0));
+        Budget b = d.budget(d.cycle(LocalDate.of(2026, 12, 14)));
+        assertEquals(700, b.spent, E);
+        assertEquals(1, d.txns.size());
+        assertEquals(Category.DEBTS, d.txns.get(0).category);
+        assertEquals(700, debt.paid, E);
+        assertEquals(100, debt.rest(), E);
+        assertTrue(d.unlinkedBank(LocalDate.of(2026, 12, 14), 10).isEmpty());
+        // الباقي سُجّل سابقاً يدوياً: لا يُسجَّل مرة ثانية
+        d.payDebtWith(debt, 100, LocalDate.of(2026, 12, 14), Data.PAY_NONE, null);
+        assertEquals(0, debt.rest(), E);
+        assertEquals(1, d.txns.size());
+    }
+
+    @Test
+    public void commitmentPaidFromWithdrawnCashIsCountedOnce() {
+        Data d = salaryData();
+        Commitment fam = new Commitment();
+        fam.id = 60;
+        fam.name = "مصاريف العائلة";
+        fam.amount = 1500;
+        fam.day = 20;
+        fam.category = Category.FAMILY;
+        d.commitments.add(fam);
+        LocalDate day = LocalDate.of(2026, 12, 16);
+        Cycle cy = d.cycle(day);
+        // سحب 1500 من الصراف ثم دفعها للعائلة نقداً
+        Txn atm = new Txn(1500, Txn.EXPENSE, Category.CASH, "صراف", at(2026, 12, 16, 9));
+        d.add(atm);
+        Budget b = d.budget(cy);
+        assertEquals(1500, b.reserved, E);
+        assertEquals(3000, b.spent + b.reserved, E);
+        d.payCommitmentWith(fam, cy, day, Data.PAY_CASH, null);
+        b = d.budget(cy);
+        assertEquals(1500, b.spent, E);
+        assertEquals(0, b.reserved, E);
+        assertEquals(0, d.cashBalance(), E);
+        // يوم الاستحقاق لا يُسجَّل مرة ثانية
+        assertEquals(0, d.autoPayDue(LocalDate.of(2026, 12, 20)));
+        // إلغاء «دُفع» يحذف الدفعة النقدية ويعيد الحجز
+        d.unpayCommitment(fam, cy);
+        b = d.budget(cy);
+        assertEquals(1500, b.reserved, E);
+        assertEquals(1500, d.cashBalance(), E);
+    }
+
+    @Test
+    public void commitmentPaidByRecordedTransferAndAutoPaidMarkedCash() {
+        Data d = salaryData();
+        Commitment fam = new Commitment();
+        fam.id = 61;
+        fam.name = "مصاريف العائلة";
+        fam.amount = 1500;
+        fam.day = 20;
+        fam.category = Category.FAMILY;
+        d.commitments.add(fam);
+        LocalDate day = LocalDate.of(2026, 12, 14);
+        Cycle cy = d.cycle(day);
+        // حوّل للعائلة 1400 بدل 1500 قبل الموعد بأيام
+        assertEquals(Data.Capture.ADDED, d.capture(sms(1400, "TRANSFER"), "f1", at(2026, 12, 14, 10)).status);
+        Txn bank = d.unlinkedBank(day, 10).get(0);
+        d.payCommitmentWith(fam, cy, day, Data.PAY_BANK_TXN, bank);
+        Budget b = d.budget(cy);
+        assertEquals(1400, b.spent, E);
+        assertEquals(0, b.reserved, E);
+        assertEquals(1, d.txns.size());
+        assertEquals(0, d.autoPayDue(LocalDate.of(2026, 12, 20)));
+        // التراجع يعيد رسالة البنك مصروفاً عادياً
+        d.unpayCommitment(fam, cy);
+        assertEquals(1, d.txns.size());
+        assertEquals(Txn.SMS, d.txns.get(0).source);
+        assertEquals(1400, d.budget(cy).spent, E);
+        assertEquals(1500, d.budget(cy).reserved, E);
+        // التزام سُجّل تلقائياً ثم تبيّن أنه دُفع من كاش مسحوب
+        d.removeTxn(d.txns.get(0).id);
+        d.add(new Txn(1500, Txn.EXPENSE, Category.CASH, "صراف", at(2026, 12, 19, 9)));
+        java.util.List<Txn> made = d.autoPay(LocalDate.of(2026, 12, 20));
+        assertEquals(1, made.size());
+        assertEquals(3000, d.budget(cy).spent, E);
+        assertEquals(1, d.markCash(new long[]{made.get(0).id}));
+        b = d.budget(cy);
+        assertEquals(1500, b.spent, E);
+        assertEquals(0, b.reserved, E);
+        assertTrue(roundTrip(d).txn(made.get(0).id).cash);
+    }
+
     private static Data roundTrip(Data d) {
         try {
             return Data.fromJson(d.toJsonString());
