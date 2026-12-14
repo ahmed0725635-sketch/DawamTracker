@@ -10,7 +10,9 @@ import java.util.List;
 public final class Category {
     // معرّفات ثابتة للفئات الافتراضية (يستخدمها محلل الرسائل)
     public static final long GROCERY = 1, FOOD = 2, FUEL = 3, BILLS = 4, CAR = 5, HOME = 6,
-            HEALTH = 7, SHOPPING = 8, FAMILY = 9, DEBTS = 10, OTHER = 11, SAVING = 12, INCOME = 13, CASH = 14;
+            HEALTH = 7, SHOPPING = 8, FAMILY = 9, DEBTS = 10, OTHER = 11, SAVING = 12, INCOME = 13, CASH = 14,
+    /** علامة في تذكّر المتاجر: هذا المستفيد حسابك أو محفظتك (التحويل له ليس مصروفاً) */
+    TRANSFER_MARK = -7;
 
     /** أسماء الأيقونات (تُحوَّل إلى موارد في Icons) */
     public static final String[] ICONS = {"cart", "cup", "fuel", "bolt", "car", "home", "heart", "bag",

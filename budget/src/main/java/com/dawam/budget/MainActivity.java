@@ -10,13 +10,16 @@ import android.view.View;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.time.LocalDate;
 import java.util.List;
 
 /** الشاشة الرئيسية: المتبقي من الراتب، المسموح اليومي، التنبيهات، الفئات، وآخر الحركات */
 public class MainActivity extends BaseActivity {
+    static final String EXTRA_REVIEW = "review";
     private Ui ui;
+    private long pendingReview;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -25,6 +28,14 @@ public class MainActivity extends BaseActivity {
         if (!Store.get(this).settings.setupDone) {
             startActivity(new Intent(this, SetupActivity.class));
         }
+        if (b == null) pendingReview = getIntent().getLongExtra(EXTRA_REVIEW, 0);
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        pendingReview = i.getLongExtra(EXTRA_REVIEW, 0);
     }
 
     @Override
@@ -37,6 +48,11 @@ public class MainActivity extends BaseActivity {
             ActionReceiver.schedule(this);
         }
         render();
+        if (pendingReview != 0) {
+            Txn t = d.txn(pendingReview);
+            pendingReview = 0;
+            if (t != null) getWindow().getDecorView().post(() -> Review.show(this, t, this::render));
+        }
     }
 
     private void render() {
@@ -44,8 +60,11 @@ public class MainActivity extends BaseActivity {
         LocalDate today = LocalDate.now();
         Budget b = d.budget(d.cycle(today));
         LinearLayout col = ui.page();
+        bottomBar(col);
 
         if (!d.settings.setupDone || d.settings.salary <= 0) setupCard(col);
+        undoBar(col, d);
+        salaryWait(col, d, today);
         hero(col, b, today);
 
         // المسموح اليوم + الأوفر تايم
@@ -53,9 +72,18 @@ public class MainActivity extends BaseActivity {
         double spentToday = Budget.spentOn(d.txns, today);
         double[] wk = b.week(d.txns, today);
         double dayStart = b.dayBudget(d.txns, today);
-        ui.stat(r1, R.drawable.ic_calendar, R.color.t_blue, "المسموح اليوم", Money.sar(b.leftToday(d.txns, today)),
-                (spentToday > 0 ? "صرفت " + Money.fmt(Math.round(spentToday)) + " من " + Money.fmt(Math.round(dayStart))
-                        : "لا مصاريف اليوم") + "\nباقي الأسبوع " + Money.fmt(Math.round(Math.max(0, wk[0] - wk[1]))));
+        double over = spentToday - dayStart;
+        double tmr = b.tomorrow(today);
+        String weekLine = "\nباقي الأسبوع " + Money.fmt(Math.round(Math.max(0, wk[0] - wk[1])));
+        if (over >= 1 && spentToday > 0) {
+            ui.stat(r1, R.drawable.ic_calendar, R.color.t_red, "تجاوزت اليوم", Money.sar(Math.round(over)),
+                    "صرفت " + Money.fmt(Math.round(spentToday)) + " من " + Money.fmt(Math.round(dayStart))
+                            + (tmr >= 0 ? "\nغداً المسموح " + Money.fmt(Math.round(tmr)) : "\nالراتب غداً"));
+        } else {
+            ui.stat(r1, R.drawable.ic_calendar, R.color.t_blue, "المسموح اليوم", Money.sar(b.leftToday(d.txns, today)),
+                    (spentToday > 0 ? "صرفت " + Money.fmt(Math.round(spentToday)) + " من " + Money.fmt(Math.round(dayStart))
+                            : "لا مصاريف اليوم") + weekLine);
+        }
         Budget next = d.budget(b.cycle.next(d.settings.payday));
         String otSub;
         double otShown;
@@ -91,19 +119,118 @@ public class MainActivity extends BaseActivity {
         ui.action(acts, R.drawable.ic_expense, R.color.t_orange, "مصروف", v -> add(Txn.EXPENSE));
         ui.action(acts, R.drawable.ic_income, R.color.t_green, "دخل", v -> add(Txn.INCOME));
 
+        reviewCard(col, d);
         double cash = d.cashBalance();
-        if (cash > 0.5) {
+        Budget.CatState cs = b.categories.get(Category.CASH);
+        double withdrawn = cs == null ? 0 : cs.spent + b.cashSpent;
+        if (cash > 0.5 || withdrawn > 0.5) {
             LinearLayout cc = ui.card(col);
             ((LinearLayout.LayoutParams) cc.getLayoutParams()).bottomMargin = ui.dp(12);
-            ui.listRow(cc, R.drawable.ic_money, R.color.t_green, "الكاش معك",
-                    "سحبته من الصراف • سجّل ما تدفعه نقداً واختر «دفعت نقداً»", Money.sar(cash), getColor(R.color.ok),
-                    v -> add(Txn.EXPENSE));
+            String sub = withdrawn > 0.5
+                    ? "سحبت " + Money.fmt(withdrawn) + " • سجّلت منه " + Money.fmt(b.cashSpent)
+                    + "\nسجّل ما تدفعه منه واختر «دفعت نقداً»"
+                    : "سجّل ما تدفعه نقداً واختر «دفعت نقداً»";
+            ui.listRow(cc, R.drawable.ic_money, R.color.t_green, "الكاش معك", sub, Money.sar(cash),
+                    getColor(R.color.ok), v -> add(Txn.EXPENSE));
         }
 
         alerts(col, d, b, today);
         categories(col, d, b);
         recent(col, d, b);
-        tools(col);
+    }
+
+    /** شريط سفلي ثابت للأقسام (بدلاً من قائمة الأدوات أسفل الصفحة) */
+    private void bottomBar(LinearLayout col) {
+        android.widget.ScrollView sv = (android.widget.ScrollView) col.getParent();
+        android.view.ViewGroup content = (android.view.ViewGroup) sv.getParent();
+        content.removeView(sv);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setBackgroundColor(getColor(R.color.card));
+        bar.setElevation(ui.dp(8));
+        bar.setPadding(ui.dp(4), ui.dp(6), ui.dp(4), ui.dp(6));
+        Object[][] items = {
+                {R.drawable.ic_repeat, "الالتزامات", CommitmentsActivity.class},
+                {R.drawable.ic_goal, "الأهداف", GoalsActivity.class},
+                {R.drawable.ic_receipt, "الديون", DebtsActivity.class},
+                {R.drawable.ic_pie, "التقارير", ReportsActivity.class},
+                {R.drawable.ic_tune, "الإعدادات", SettingsActivity.class}};
+        for (Object[] it : items) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(0, ui.dp(4), 0, ui.dp(2));
+            ImageView iv = new ImageView(this);
+            iv.setImageResource((int) it[0]);
+            iv.setImageTintList(ColorStateList.valueOf(getColor(R.color.muted)));
+            cell.addView(iv, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
+            TextView tv = new TextView(this);
+            tv.setText((String) it[1]);
+            tv.setTextSize(12);
+            tv.setTextColor(getColor(R.color.muted));
+            tv.setGravity(Gravity.CENTER);
+            cell.addView(tv, new LinearLayout.LayoutParams(-2, -2));
+            android.util.TypedValue tv2 = new android.util.TypedValue();
+            getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, tv2, true);
+            cell.setBackgroundResource(tv2.resourceId);
+            Class<?> target = (Class<?>) it[2];
+            cell.setOnClickListener(v -> startActivity(new Intent(this, target)));
+            bar.addView(cell, new LinearLayout.LayoutParams(0, ui.dp(58), 1));
+        }
+        root.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        content.addView(root, new android.widget.FrameLayout.LayoutParams(-1, -1));
+    }
+
+    /** تراجع عن آخر حذف (خلال دقيقة) */
+    private void undoBar(LinearLayout col, Data d) {
+        if (d.trash == null || System.currentTimeMillis() - d.trashAt > 60_000L) return;
+        LinearLayout c = ui.card(col);
+        ((LinearLayout.LayoutParams) c.getLayoutParams()).bottomMargin = ui.dp(12);
+        Txn t = d.trash;
+        ui.listRow(c, R.drawable.ic_receipt, R.color.t_slate, "حُذفت «" + (t.note.isEmpty() ? "حركة" : t.note) + "»",
+                "اضغط هنا للتراجع", Money.fmt(t.amount), getColor(R.color.primary), v -> {
+                    if (d.undoDelete() != null) {
+                        Store.save(this);
+                        Toast.makeText(this, "أُعيدت الحركة", Toast.LENGTH_SHORT).show();
+                    }
+                    render();
+                });
+    }
+
+    /** موعد الراتب حلّ ولم تصل رسالته */
+    private void salaryWait(LinearLayout col, Data d, LocalDate today) {
+        java.time.YearMonth m = d.waitingSalary(today);
+        if (m == null) return;
+        LinearLayout c = ui.card(col);
+        ((LinearLayout.LayoutParams) c.getLayoutParams()).bottomMargin = ui.dp(12);
+        ui.title(c, "لم يصل راتب " + Ar.monthOnly(m.getMonthValue()) + " بعد");
+        ui.hint(c, "تبقى الدورة الحالية مستمرة حتى تصل رسالة الراتب. إذا نزل ولم تصلك رسالته اضغط الزر.");
+        ui.primary(c, "وصل الراتب", v -> {
+            java.time.YearMonth got = d.salaryArrived(d.settings.salary, today);
+            Store.save(this);
+            if (got != null) {
+                Cycle cy = d.cycle(got);
+                if (cy.contains(today)) ActionReceiver.newCycle(this, d, cy);
+            }
+            render();
+        });
+    }
+
+    /** عمليات تنتظر تحديد نوعها */
+    private void reviewCard(LinearLayout col, Data d) {
+        List<Txn> q = d.reviewQueue();
+        if (q.isEmpty()) return;
+        LinearLayout c = ui.section(col, "ما هذه العمليات؟ (" + q.size() + ")", R.drawable.ic_sms, R.color.t_amber);
+        ui.hint(c, "تُحسب مصروفاً حتى تحددها: اضغط على العملية واختر مصروف، أو تحويل لحسابك، أو سداد، أو ادخار.");
+        for (int i = 0; i < Math.min(5, q.size()); i++) {
+            Txn t = q.get(i);
+            ui.listRow(c, R.drawable.ic_sms, R.color.t_amber, t.note.isEmpty() ? "عملية بنكية" : t.note,
+                    Review.reason(d, t) + " • " + Ui.dateText(t.date()), Money.fmt(t.amount), getColor(R.color.text),
+                    v -> Review.show(this, t, this::render));
+        }
     }
 
     private void setupCard(LinearLayout col) {
@@ -231,6 +358,7 @@ public class MainActivity extends BaseActivity {
 
     private void categories(LinearLayout col, Data d, Budget b) {
         List<Budget.CatState> list = b.byCategorySorted();
+        list.removeIf(s -> s.category.id == Category.CASH); // الكاش له بطاقته
         for (Budget.CatState s : b.categories.values()) if (s.spent == 0 && s.budget() > 0) list.add(s);
         if (list.isEmpty() && b.adjusted <= 0) return;
         LinearLayout c = ui.section(col, "الصرف حسب الفئة", R.drawable.ic_pie, R.color.t_purple, "الميزانيات",
@@ -313,27 +441,6 @@ public class MainActivity extends BaseActivity {
         int vc = a.getColor(t.type == Txn.INCOME ? R.color.ok : t.type == Txn.SAVING ? R.color.primary : R.color.text);
         ui.listRow(p, icon, color, title, sub, value, vc,
                 v -> a.startActivity(new Intent(a, AddActivity.class).putExtra(AddActivity.EXTRA_ID, t.id)));
-    }
-
-    private void tools(LinearLayout col) {
-        TextView h = ui.text(col, "الأدوات", 15, R.color.muted);
-        h.setTypeface(Typeface.DEFAULT_BOLD);
-        h.setPadding(ui.dp(4), ui.dp(4), 0, 0);
-        LinearLayout r1 = ui.tileRow(col);
-        ui.tool(r1, R.drawable.ic_repeat, R.color.t_indigo, "الالتزامات والجمعيات",
-                v -> startActivity(new Intent(this, CommitmentsActivity.class)));
-        ui.tool(r1, R.drawable.ic_goal, R.color.t_teal, "أهداف الادخار",
-                v -> startActivity(new Intent(this, GoalsActivity.class)));
-        ui.tool(r1, R.drawable.ic_receipt, R.color.t_orange, "الديون والسلف",
-                v -> startActivity(new Intent(this, DebtsActivity.class)));
-        LinearLayout r2 = ui.tileRow(col);
-        ui.tool(r2, R.drawable.ic_pie, R.color.t_purple, "التقارير والتصدير",
-                v -> startActivity(new Intent(this, ReportsActivity.class)));
-        ui.tool(r2, R.drawable.ic_sms, R.color.t_blue, "رسائل البنك",
-                v -> startActivity(new Intent(this, SettingsActivity.class)
-                        .putExtra(SettingsActivity.EXTRA_SECTION, "sms")));
-        ui.tool(r2, R.drawable.ic_tune, R.color.t_slate, "الإعدادات",
-                v -> startActivity(new Intent(this, SettingsActivity.class)));
     }
 
     private void add(int type) {

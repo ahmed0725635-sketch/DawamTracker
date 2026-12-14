@@ -103,6 +103,13 @@ public final class Budget {
         return Math.max(0, remaining() + spentToday) / cycle.daysLeft(today);
     }
 
+    /** مسموح الغد إذا بقي المتبقي كما هو (أو -1 إن كان الغد يوم الراتب) */
+    public double tomorrow(LocalDate today) {
+        int days = cycle.daysLeft(today) - 1;
+        if (days <= 0) return -1;
+        return Math.max(0, remaining()) / days;
+    }
+
     /** الباقي من مسموح اليوم بعد مصاريف اليوم */
     public double leftToday(Collection<Txn> txns, LocalDate today) {
         return Math.max(0, dayBudget(txns, today) - spentOn(txns, today) + refundedOn(txns, today));
@@ -175,6 +182,8 @@ public final class Budget {
                     break;
                 case Txn.SAVING:
                     b.saved += t.amount;
+                    break;
+                case Txn.TRANSFER:
                     break;
                 default:
                     if (t.goal != 0) {

@@ -10,7 +10,9 @@ import java.time.ZoneId;
 
 /** حركة مالية: مصروف أو دخل إضافي أو ادخار لهدف */
 public final class Txn {
-    public static final int EXPENSE = 0, INCOME = 1, SAVING = 2;
+    public static final int EXPENSE = 0, INCOME = 1, SAVING = 2,
+    /** تحويل بين حساباتك أو شحن محفظتك: لا يُحسب مصروفاً ولا دخلاً */
+    TRANSFER = 3;
     /** المصدر */
     public static final int MANUAL = 0, SMS = 1, COMMITMENT = 2, GOAL = 3, DEBT = 4, ADJUST = 5,
     /** مبلغ مسترد من متجر: يُخصم من مصروف الفئة بدلاً من أن يُحسب دخلاً */
@@ -34,6 +36,8 @@ public final class Txn {
     public long goal;
     /** بند الهدف الذي دُفع له (اختياري) */
     public String item = "";
+    /** من رسالة بنك تحتاج تأكيداً: ما هذه العملية؟ (تُحسب مصروفاً حتى تُصنَّف) */
+    public boolean review;
 
     public Txn() {
     }
@@ -69,7 +73,7 @@ public final class Txn {
     public JSONObject toJson() throws JSONException {
         return new JSONObject().put("id", id).put("amount", amount).put("type", type)
                 .put("category", category).put("note", note).put("time", time)
-                .put("source", source).put("ref", ref).put("smsKey", smsKey).put("cash", cash).put("goal", goal).put("item", item);
+                .put("source", source).put("ref", ref).put("smsKey", smsKey).put("cash", cash).put("goal", goal).put("item", item).put("review", review);
     }
 
     public static Txn fromJson(JSONObject o) {
@@ -82,6 +86,7 @@ public final class Txn {
         t.cash = o.optBoolean("cash", false);
         t.goal = o.optLong("goal", 0);
         t.item = o.optString("item", "");
+        t.review = o.optBoolean("review", false);
         return t;
     }
 }

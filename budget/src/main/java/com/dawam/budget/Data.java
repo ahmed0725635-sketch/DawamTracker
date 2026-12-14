@@ -172,6 +172,35 @@ public final class Data {
         return t;
     }
 
+    /** آخر حركة حذفها المستخدم (للتراجع، لا تُحفظ) */
+    public transient Txn trash;
+    public transient long trashAt;
+
+    /** حذف بطلب المستخدم: يمكن التراجع عنه */
+    public boolean deleteTxn(long id, long now) {
+        Txn t = txn(id);
+        if (t == null || !removeTxn(id)) return false;
+        trash = t;
+        trashAt = now;
+        return true;
+    }
+
+    /** يعيد آخر حركة محذوفة */
+    public Txn undoDelete() {
+        Txn t = trash;
+        trash = null;
+        if (t == null || txn(t.id) != null) return null;
+        txns.add(t);
+        payItem(t, t.amount);
+        return t;
+    }
+
+    /** الرصيد المتوقع في حسابك الآن: المتبقي + الالتزامات التي لم تُدفع بعد */
+    public double expectedBalance(LocalDate today) {
+        Budget b = budget(cycle(today));
+        return b.remaining() + b.reserved;
+    }
+
     public boolean removeTxn(long id) {
         Txn t = txn(id);
         if (t != null) payItem(t, -t.amount);
@@ -204,15 +233,44 @@ public final class Data {
         for (YearMonth ym : new YearMonth[]{YearMonth.from(day).minusMonths(1), YearMonth.from(day),
                 YearMonth.from(day).plusMonths(1)}) {
             long diff = java.time.temporal.ChronoUnit.DAYS.between(day, Cycle.payday(ym, settings.payday));
-            if (diff >= -5 && diff <= Cycle.MAX_EARLY_DAYS) m = ym;
+            if (diff >= -Cycle.MAX_LATE_DAYS && diff <= Cycle.MAX_EARLY_DAYS) m = ym;
         }
         if (m == null) return null;
-        if (day.isBefore(Cycle.payday(m, settings.payday))) salaryDates.put(m, day);
+        salaryDates.put(m, day);
         if (amount > 0 && Math.abs(amount - settings.salary) >= 1) salaryPaid.put(m, amount);
         else salaryPaid.remove(m);
         while (salaryDates.size() > 24) salaryDates.remove(java.util.Collections.min(salaryDates.keySet()));
         while (salaryPaid.size() > 24) salaryPaid.remove(java.util.Collections.min(salaryPaid.keySet()));
+        bindStarts(day);
         return m;
+    }
+
+    /**
+     * راتب الشهر الذي حلّ موعده ولم تصل رسالته بعد (إن كانت رسائل الراتب تصل عادة)، أو null.
+     * خلال الانتظار تبقى الدورة السابقة مستمرة.
+     */
+    public YearMonth waitingSalary(LocalDate today) {
+        if (!settings.waitSalary || salaryDates.isEmpty()) return null;
+        for (YearMonth m : new YearMonth[]{YearMonth.from(today), YearMonth.from(today).minusMonths(1)}) {
+            LocalDate p = Cycle.payday(m, settings.payday);
+            if (today.isBefore(p) || !today.isBefore(p.plusDays(Cycle.MAX_LATE_DAYS))) continue;
+            if (salaryDates.containsKey(m)) return null;
+            if (!salaryDates.containsKey(m.minusMonths(1)) && !salaryDates.containsKey(m.minusMonths(2))) return null;
+            return m;
+        }
+        return null;
+    }
+
+    /** يربط بدايات الدورات (الراتب المبكر أو المتأخر، وانتظار راتب لم يصل) بحسابات الدورات */
+    public void bindStarts(LocalDate today) {
+        YearMonth w = waitingSalary(today);
+        if (w == null) {
+            Cycle.earlyStarts = salaryDates;
+            return;
+        }
+        Map<YearMonth, LocalDate> m = new HashMap<>(salaryDates);
+        m.put(w, today.plusDays(1));
+        Cycle.earlyStarts = m;
     }
 
     /**
@@ -422,6 +480,82 @@ public final class Data {
         add(t);
     }
 
+    /* ------------------------- صندوق المراجعة ------------------------- */
+
+    /** عمليات من رسائل البنك تنتظر أن تحدد ما هي (الأحدث أولاً) */
+    public List<Txn> reviewQueue() {
+        List<Txn> l = new ArrayList<>();
+        for (Txn t : txns) if (t.review) l.add(t);
+        l.sort((a, b) -> Long.compare(b.time, a.time));
+        return l;
+    }
+
+    /** هل تحتاج العملية مراجعة قبل اعتمادها مصروفاً؟ */
+    boolean needsReview(SmsParser.Result r) {
+        if (!settings.reviewOn || r.category == Category.CASH) return false;
+        return r.transfer || r.bnpl || !r.fx.isEmpty() || (settings.reviewAbove > 0 && r.amount >= settings.reviewAbove);
+    }
+
+    /** نعم، مصروف (بفئة مختارة) */
+    public void confirmExpense(Txn t, long category) {
+        t.review = false;
+        if (t.type == Txn.TRANSFER) t.type = Txn.EXPENSE;
+        t.category = category(category).id;
+        if (t.source == Txn.SMS && !t.note.isEmpty()) learnMerchant(t.note, t.category);
+    }
+
+    /** تحويل لحسابك أو شحن محفظتك: لا يُحسب مصروفاً، ويُتذكّر المستفيد للمرات القادمة */
+    public void markTransfer(Txn t) {
+        t.review = false;
+        t.type = Txn.TRANSFER;
+        t.cash = false;
+        if (t.source == Txn.SMS && !t.note.isEmpty()) merchantCats.put(merchantKey(t.note), Category.TRANSFER_MARK);
+    }
+
+    /** كانت سداداً لدين */
+    public void resolveDebt(Txn t, Debt d) {
+        t.review = false;
+        payDebtWith(d, t.amount, t.date(), PAY_BANK_TXN, t);
+    }
+
+    /** كانت دفعة التزام */
+    public void resolveCommitment(Txn t, Commitment c) {
+        t.review = false;
+        payCommitmentWith(c, cycle(t.date()), t.date(), PAY_BANK_TXN, t);
+    }
+
+    /** كانت إيداعاً في هدف (تحويل لحساب الادخار) */
+    public void resolveGoal(Txn t, Goal g) {
+        t.review = false;
+        t.type = Txn.SAVING;
+        t.source = Txn.GOAL;
+        t.ref = g.id;
+        t.category = Category.SAVING;
+        t.note = g.name;
+        t.cash = false;
+    }
+
+    /**
+     * شراء بالتقسيط (تابي، تمارا…): هذه الدفعة الأولى، ويُنشأ التزام شهري للأقساط الباقية.
+     *
+     * @param remaining عدد الأقساط الباقية بعد هذه
+     */
+    public Commitment installment(Txn t, int remaining, String name) {
+        t.review = false;
+        Commitment c = new Commitment();
+        c.id = nextId();
+        c.name = name == null || name.trim().isEmpty() ? "تقسيط: " + (t.note.isEmpty() ? "مشتريات" : t.note) : name.trim();
+        c.amount = t.amount;
+        c.day = Math.min(28, t.date().getDayOfMonth());
+        c.category = t.category == Category.OTHER || t.category == Category.CASH ? Category.SHOPPING : t.category;
+        Cycle cy = cycle(t.date());
+        c.start = cy.month;
+        c.end = cy.month.plusMonths(Math.max(0, remaining));
+        commitments.add(c);
+        convert(t, Txn.COMMITMENT, c.id, c.category, c.name);
+        return c;
+    }
+
     /* ------------------------- طريقة الدفع (لمنع التكرار) ------------------------- */
 
     /** كيف دُفع الالتزام أو الدين */
@@ -589,6 +723,10 @@ public final class Data {
         }
         markSeen(key);
         LocalDate day = Txn.dateOf(time);
+        if (r.balance >= 0 && time >= settings.bankBalanceAt) {
+            settings.bankBalance = r.balance;
+            settings.bankBalanceAt = time;
+        }
 
         // إيداع في هدف أو سداد دين سُجّل في التطبيق بنفس المبلغ
         for (Txn t : txns) {
@@ -629,9 +767,18 @@ public final class Data {
 
         Long learned = r.merchant.isEmpty() ? null : merchantCats.get(merchantKey(r.merchant));
         long cat = learned != null && category(learned).id == learned ? learned : r.category;
-        Txn t = new Txn(r.amount, Txn.EXPENSE, cat, r.merchant.isEmpty() ? r.kind : r.merchant, time);
+        String note = r.merchant.isEmpty() ? r.kind : r.merchant;
+        if (!r.fx.isEmpty()) note += " (" + r.fx + ")";
+        Txn t = new Txn(r.amount, Txn.EXPENSE, cat, note, time);
         t.source = Txn.SMS;
         t.smsKey = key;
+        // تحويل لحسابك أو شحن محفظة تعرفها سابقاً: لا يُسأل عنه مرة ثانية
+        if (r.transfer && learned != null && learned == Category.TRANSFER_MARK) {
+            t.type = Txn.TRANSFER;
+            t.category = Category.OTHER;
+        } else {
+            t.review = needsReview(r);
+        }
         return new Capture(Capture.ADDED, add(t), "");
     }
 

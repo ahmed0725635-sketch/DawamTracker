@@ -28,6 +28,13 @@ public class ActionReceiver extends BroadcastReceiver {
     static final String A_SETCAT = "com.dawam.budget.SET_CATEGORY";
     static final String A_PAIDCASH = "com.dawam.budget.PAID_CASH";
     static final String X_IDS = "ids";
+    static final String A_CONFIRM = "com.dawam.budget.CONFIRM_EXPENSE";
+    static final String A_TRANSFER = "com.dawam.budget.OWN_TRANSFER";
+    static final String A_MATCH = "com.dawam.budget.MATCH_BALANCE";
+    static final String A_BALANCE_OK = "com.dawam.budget.BALANCE_OK";
+    static final String A_BONUS = "com.dawam.budget.DEPOSIT_BONUS";
+    static final String A_SALARY_IN = "com.dawam.budget.SALARY_ARRIVED";
+    static final String X_GOAL = "goal";
     static final String A_SURPLUS = "com.dawam.budget.DEPOSIT_SURPLUS";
     static final String A_FAV = "com.dawam.budget.ADD_FAVORITE";
     static final String X_FAV = "fav";
@@ -46,9 +53,62 @@ public class ActionReceiver extends BroadcastReceiver {
             case A_EVENING:
                 evening(c);
                 break;
+            case A_CONFIRM:
+            case A_TRANSFER: {
+                Data d = Store.get(c);
+                Txn t = d.txn(i.getLongExtra(AddActivity.EXTRA_ID, 0));
+                boolean tr = A_TRANSFER.equals(i.getAction());
+                if (Review.quick(d, t, tr)) {
+                    Store.save(c);
+                    Toast.makeText(c, tr ? "تحويل لحسابك: لا يُحسب مصروفاً" : "سُجّل مصروفاً", Toast.LENGTH_SHORT).show();
+                }
+                if (t != null) Notifier.cancelTxn(c, t.id);
+                break;
+            }
+            case A_MATCH: {
+                Data d = Store.get(c);
+                d.adjustTo(i.getDoubleExtra(X_AMOUNT, 0), LocalDate.now());
+                d.settings.weeklyCheckedAt = LocalDate.now();
+                Store.save(c);
+                Toast.makeText(c, "طابقت المتبقي مع رصيد البنك", Toast.LENGTH_SHORT).show();
+                Notifier.cancel(c, Notifier.ID_BALANCE);
+                break;
+            }
+            case A_BALANCE_OK: {
+                Data d = Store.get(c);
+                d.settings.weeklyCheckedAt = LocalDate.now();
+                Store.save(c);
+                Notifier.cancel(c, Notifier.ID_BALANCE);
+                break;
+            }
+            case A_BONUS: {
+                Data d = Store.get(c);
+                Goal g = null;
+                for (Goal x : d.goals) if (x.id == i.getLongExtra(X_GOAL, 0)) g = x;
+                double a = i.getDoubleExtra(X_AMOUNT, 0);
+                if (g != null && a > 0) {
+                    d.deposit(g, a, LocalDate.now());
+                    Store.save(c);
+                    Toast.makeText(c, "أُودع " + Money.sar(a) + " في «" + g.name + "»", Toast.LENGTH_LONG).show();
+                }
+                Notifier.cancel(c, Notifier.ID_BONUS);
+                break;
+            }
+            case A_SALARY_IN: {
+                Data d = Store.get(c);
+                LocalDate today = LocalDate.now();
+                java.time.YearMonth m = d.salaryArrived(d.settings.salary, today);
+                Notifier.cancel(c, Notifier.ID_SALARY_WAIT);
+                if (m != null) {
+                    Store.save(c);
+                    Cycle cy = d.cycle(m);
+                    if (cy.contains(today)) newCycle(c, d, cy);
+                }
+                break;
+            }
             case A_DELETE:
                 long id = i.getLongExtra(AddActivity.EXTRA_ID, 0);
-                if (Store.get(c).removeTxn(id)) {
+                if (Store.get(c).deleteTxn(id, System.currentTimeMillis())) {
                     Store.save(c);
                     Toast.makeText(c, "تم حذف المصروف", Toast.LENGTH_SHORT).show();
                 }
@@ -142,6 +202,22 @@ public class ActionReceiver extends BroadcastReceiver {
         }
         Budget b = d.budget(d.cycle(today));
         if (today.equals(b.cycle.start)) newCycle(c, d, b.cycle);
+        // الراتب تأخر: تنبيه في أول يوم انتظار
+        java.time.YearMonth wait = d.waitingSalary(today);
+        if (wait != null && today.equals(Cycle.payday(wait, d.settings.payday))) Notifier.salaryWait(c, wait);
+        // مراجعة الرصيد مرة في الأسبوع
+        LocalDate checked = d.settings.weeklyCheckedAt;
+        if (d.settings.weeklyCheck && (checked == null || !today.isBefore(checked.plusDays(7)))) {
+            if (checked == null) {
+                d.settings.weeklyCheckedAt = today; // أول مراجعة بعد أسبوع
+            } else {
+                boolean fresh = d.settings.bankBalance >= 0
+                        && System.currentTimeMillis() - d.settings.bankBalanceAt < 3L * 24 * 3600_000L;
+                Notifier.balanceCheck(c, d.expectedBalance(today), fresh ? d.settings.bankBalance : -1);
+                d.settings.weeklyCheckedAt = today;
+            }
+            Store.save(c);
+        }
         // فائض قبل الراتب بيوم أو يومين
         if (d.settings.surplusPrompt && !b.cycle.month.equals(d.settings.surplusNotified)) {
             double s = d.surplus(today);
@@ -199,9 +275,16 @@ public class ActionReceiver extends BroadcastReceiver {
 
     static void evening(Context c) {
         Data d = Store.get(c);
-        if (!d.settings.setupDone || !d.settings.dailyReminder) return;
+        if (!d.settings.setupDone || !(d.settings.dailyReminder || d.settings.digest)) return;
         LocalDate today = LocalDate.now();
         Budget b = d.budget(d.cycle(today));
+        if (d.settings.digest) {
+            List<Txn> list = new ArrayList<>();
+            for (Txn t : d.txns) if (t.type == Txn.EXPENSE && t.date().equals(today) && t.source != Txn.ADJUST) list.add(t);
+            list.sort((x, y) -> Double.compare(y.amount, x.amount));
+            Notifier.digest(c, list, Budget.spentOn(d.txns, today), b.dayBudget(d.txns, today), d.reviewQueue().size());
+            return;
+        }
         Notifier.daily(c, Budget.spentOn(d.txns, today), b.dayBudget(d.txns, today));
     }
 
@@ -209,7 +292,7 @@ public class ActionReceiver extends BroadcastReceiver {
     static void schedule(Context c) {
         Data d = Store.get(c);
         set(c, A_MORNING, 50, MORNING_MINUTE);
-        if (d.settings.dailyReminder) {
+        if (d.settings.dailyReminder || d.settings.digest) {
             set(c, A_EVENING, 51, d.settings.reminderMinute);
         } else {
             AlarmManager am = c.getSystemService(AlarmManager.class);

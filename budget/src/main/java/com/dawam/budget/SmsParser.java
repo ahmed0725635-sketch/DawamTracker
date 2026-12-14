@@ -15,8 +15,62 @@ public final class SmsParser {
         public double amount;
         public String merchant = "";
         public long category = Category.OTHER;
-        /** نوع العملية بالعربية: شراء، سحب نقدي، حوالة صادرة، سداد فاتورة */
+        /** نوع العملية بالعربية: شراء، سحب نقدي، حوالة صادرة، سداد فاتورة، شحن محفظة */
         public String kind = "شراء";
+        /** المبلغ الأصلي بعملة أجنبية (مثل «USD 20»)، والمبلغ بالريال تقديري */
+        public String fx = "";
+        /** حوالة أو شحن محفظة: قد يكون تحويلاً لحسابك أو سداداً */
+        public boolean transfer;
+        /** شراء بالتقسيط (تابي، تمارا…) */
+        public boolean bnpl;
+        /** رصيد الحساب بعد العملية إن ذُكر في الرسالة، وإلا -1 */
+        public double balance = -1;
+    }
+
+    /** أسعار تقريبية للتحويل إلى الريال (البنك يضيف رسوماً، فتُراجع العملية) */
+    private static final Object[][] FX = {
+            {"USD", 3.75, "دولار"}, {"EUR", 4.05, "يورو"}, {"GBP", 4.75, "جنيه استرليني"}, {"AED", 1.02, "درهم"},
+            {"KWD", 12.2, "دينار كويتي"}, {"BHD", 9.95, "دينار بحريني"}, {"QAR", 1.03, "ريال قطري"},
+            {"OMR", 9.74, "ريال عماني"}, {"JOD", 5.29, "دينار أردني"}, {"EGP", 0.077, "جنيه مصري"},
+            {"TRY", 0.11, "ليرة"}};
+
+    private static final String FXCODE = "(USD|EUR|GBP|AED|KWD|BHD|QAR|OMR|JOD|EGP|TRY|\\$|دولار|يورو|درهم)";
+    private static final Pattern FX_BEFORE = Pattern.compile(FXCODE + "\\s*[:：]?\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)",
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern FX_AFTER = Pattern.compile("([0-9][0-9,]*(?:\\.[0-9]{1,2})?)\\s*" + FXCODE,
+            Pattern.CASE_INSENSITIVE);
+    private static final Pattern BALANCE = Pattern.compile(
+            "(?:الرصيد المتاح|الرصيد|رصيد|Balance|Bal|Avl)[^0-9\\n]{0,20}?([0-9][0-9,]*(?:\\.[0-9]{1,2})?)",
+            Pattern.CASE_INSENSITIVE);
+    private static final String[] BNPL = {"tabby", "tamara", "تابي", "تمارا", "mispay", "مس باي", "tamam", "تمام"};
+    private static final String[] TOPUP = {"شحن", "top up", "top-up", "topup", "stc pay", "urpay", "محفظة", "wallet"};
+
+    /** رصيد الحساب المذكور في الرسالة، أو -1 */
+    public static double balance(String body) {
+        if (body == null) return -1;
+        Matcher m = BALANCE.matcher(Money.westernDigits(body).replace('\u00a0', ' '));
+        if (!m.find()) return -1;
+        double v = Money.parse(m.group(1), -1);
+        return v >= 0 ? v : -1;
+    }
+
+    /** {المبلغ بالريال تقديراً، النص الأصلي} لمبلغ بعملة أجنبية، أو null */
+    static Object[] foreign(String text) {
+        for (Pattern p : new Pattern[]{FX_BEFORE, FX_AFTER}) {
+            Matcher m = p.matcher(text);
+            if (!m.find()) continue;
+            boolean before = p == FX_BEFORE;
+            String code = (before ? m.group(1) : m.group(2)).toUpperCase(Locale.ROOT);
+            double v = Money.parse(before ? m.group(2) : m.group(1), -1);
+            if (v <= 0) continue;
+            for (Object[] f : FX) {
+                boolean match = code.equals(f[0]) || code.equals(f[2]) || (code.equals("$") && f[0].equals("USD"))
+                        || (code.equals("دولار") && f[0].equals("USD")) || (code.equals("يورو") && f[0].equals("EUR"))
+                        || (code.equals("درهم") && f[0].equals("AED"));
+                if (match) return new Object[]{Math.round(v * (double) f[1] * 100) / 100.0, f[0] + " " + Money.fmt(v)};
+            }
+        }
+        return null;
     }
 
     private SmsParser() {
@@ -139,6 +193,14 @@ public final class SmsParser {
 
         String noBalance = stripBalance(text);
         double amount = amount(noBalance);
+        String fx = "";
+        if (amount <= 0) {
+            Object[] f = foreign(noBalance);
+            if (f != null) {
+                amount = (double) f[0];
+                fx = (String) f[1];
+            }
+        }
         if (amount <= 0) {
             status[0] = NO_AMOUNT;
             return null;
@@ -146,7 +208,11 @@ public final class SmsParser {
 
         Result r = new Result();
         r.amount = amount;
+        r.fx = fx;
+        r.balance = balance(text);
         r.kind = kind(low);
+        r.transfer = r.kind.equals("حوالة صادرة") || r.kind.equals("شحن محفظة");
+        r.bnpl = has(low, BNPL);
         r.merchant = merchant(noBalance);
         if (r.kind.equals("سحب نقدي")) r.category = Category.CASH;
         else if (r.kind.equals("سداد فاتورة")) r.category = Category.BILLS;
@@ -180,6 +246,7 @@ public final class SmsParser {
     static String kind(String low) {
         if (low.contains("سحب") || low.contains("withdrawal") || low.contains("atm")) return "سحب نقدي";
         if (low.contains("حوالة") || low.contains("تحويل") || low.contains("transfer")) return "حوالة صادرة";
+        if (has(low, TOPUP) && (low.contains("شحن") || low.contains("top"))) return "شحن محفظة";
         if (low.contains("سداد") || low.contains("فاتورة") || low.contains("bill")) return "سداد فاتورة";
         return "شراء";
     }
