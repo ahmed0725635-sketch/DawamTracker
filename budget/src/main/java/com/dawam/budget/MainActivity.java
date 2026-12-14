@@ -51,8 +51,11 @@ public class MainActivity extends BaseActivity {
         // المسموح اليوم + الأوفر تايم
         LinearLayout r1 = ui.tileRow(col);
         double spentToday = Budget.spentOn(d.txns, today);
-        ui.stat(r1, R.drawable.ic_calendar, R.color.t_blue, "المسموح اليوم", Money.sar(b.dailyAllowance(today)),
-                spentToday > 0 ? "صرفت اليوم " + Money.fmt(spentToday) : "لا مصاريف اليوم");
+        double[] wk = b.week(d.txns, today);
+        double dayStart = b.dayBudget(d.txns, today);
+        ui.stat(r1, R.drawable.ic_calendar, R.color.t_blue, "المسموح اليوم", Money.sar(b.leftToday(d.txns, today)),
+                (spentToday > 0 ? "صرفت " + Money.fmt(Math.round(spentToday)) + " من " + Money.fmt(Math.round(dayStart))
+                        : "لا مصاريف اليوم") + "\nباقي الأسبوع " + Money.fmt(Math.round(Math.max(0, wk[0] - wk[1]))));
         Budget next = d.budget(b.cycle.next(d.settings.payday));
         String otSub;
         double otShown;
@@ -172,6 +175,20 @@ public class MainActivity extends BaseActivity {
                     "نزل الراتب: ادّخر قبل أن تصرف", Money.fmt(planRest), getColor(R.color.primary),
                     v -> startActivity(new Intent(this, GoalsActivity.class)));
         }
+        double surplus = d.surplus(today);
+        Goal sg = d.surplusGoal();
+        if (surplus > 0 && sg != null) {
+            if (card == null) card = ui.section(col, "تنبيهات", R.drawable.ic_alert, R.color.t_red);
+            ui.listRow(card, R.drawable.ic_goal, R.color.t_green, "فائض قبل الراتب",
+                    "اضغط لإيداعه في «" + sg.name + "»", Money.fmt(surplus), getColor(R.color.ok),
+                    v -> Form.confirm(this, "إيداع " + Money.sar(surplus) + " في «" + sg.name + "»؟ أبقينا لك مسموح اليوم.",
+                            "إيداع", () -> {
+                                d.deposit(sg, surplus, today);
+                                Store.save(this);
+                                Notifier.cancel(this, Notifier.ID_SURPLUS);
+                                render();
+                            }));
+        }
         if (d.zakatDue(today)) {
             if (card == null) card = ui.section(col, "تنبيهات", R.drawable.ic_alert, R.color.t_red);
             ui.listRow(card, R.drawable.ic_coins, R.color.t_amber, "حال الحول: الزكاة واجبة",
@@ -282,6 +299,16 @@ public class MainActivity extends BaseActivity {
         else if (t.source == Txn.COMMITMENT) sub += " • التزام";
         else if (t.source == Txn.ADJUST) sub += " • تسوية";
         if (t.cash) sub += " • نقداً";
+        if (t.goal != 0) {
+            Goal g = null;
+            for (Goal x : d.goals) if (x.id == t.goal) g = x;
+            sub += " • من «" + (g == null ? "هدف" : g.name) + "»" + (t.item.isEmpty() ? "" : " - " + t.item);
+        }
+        if (t.source == Txn.REFUND) {
+            icon = Icons.icon(d.category(t.category).icon);
+            color = Icons.color(d.category(t.category).color);
+            sub = d.category(t.category).name + " • " + sub + " • مسترد";
+        }
         String value = (t.type == Txn.INCOME ? "+" : "") + Money.fmt(t.amount);
         int vc = a.getColor(t.type == Txn.INCOME ? R.color.ok : t.type == Txn.SAVING ? R.color.primary : R.color.text);
         ui.listRow(p, icon, color, title, sub, value, vc,

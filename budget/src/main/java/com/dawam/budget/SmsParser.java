@@ -71,6 +71,46 @@ public final class SmsParser {
         return s == NO_AMOUNT || (s == NOT_DEBIT && looseAmount(body) > 0);
     }
 
+    private static final String[] SECURITY = {"رمز التحقق", "رمز التفعيل", "كلمة المرور", "otp", "verification code",
+            "مرفوض", "مرفوضة", "لم تتم", "فشل", "declined", "rejected", "failed"};
+    private static final String[] SALARY = {"راتب", "رواتب", "salary", "payroll"};
+    private static final String[] CREDIT = {"إيداع", "ايداع", "حوالة واردة", "تحويل وارد", "deposit", "credited",
+            "received", "إضافة", "اضافة"};
+    private static final String[] REFUND = {"استرداد", "مسترد", "مستردة", "استرجاع", "عكس", "refund", "reversal",
+            "reversed"};
+
+    private static boolean has(String low, String[] words) {
+        for (String w : words) if (low.contains(w)) return true;
+        return false;
+    }
+
+    /** مبلغ الراتب إن كانت رسالة إيداع راتب، وإلا 0 */
+    public static double salary(String body) {
+        if (body == null) return 0;
+        String text = Money.westernDigits(body).replace('\u00a0', ' ');
+        String low = text.toLowerCase(Locale.ROOT);
+        if (has(low, SECURITY) || !has(low, SALARY)) return 0;
+        if (!has(low, CREDIT) && !low.contains("نزل") && !low.contains("صرف")) return 0;
+        return amount(stripBalance(text));
+    }
+
+    /** مبلغ مسترد من متجر (استرداد أو عكس عملية)، أو null */
+    public static Result refund(String body) {
+        if (body == null) return null;
+        String text = Money.westernDigits(body).replace('\u00a0', ' ');
+        String low = text.toLowerCase(Locale.ROOT);
+        if (has(low, SECURITY) || !has(low, REFUND)) return null;
+        String noBalance = stripBalance(text);
+        double amount = amount(noBalance);
+        if (amount <= 0) return null;
+        Result r = new Result();
+        r.amount = amount;
+        r.kind = "استرداد";
+        r.merchant = merchant(noBalance);
+        r.category = guessCategory(r.merchant.isEmpty() ? noBalance : r.merchant);
+        return r;
+    }
+
     /** أول مبلغ في النص بلا شروط (لتعبئة المبلغ عند عدم التعرف على نوع العملية) */
     public static double looseAmount(String body) {
         if (body == null) return 0;

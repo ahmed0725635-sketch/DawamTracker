@@ -17,7 +17,7 @@ final class Notifier {
     static final String CH_REMIND = "reminders";
 
     static final int ID_DAILY = 2, ID_DUE = 3, ID_PAYDAY = 4, ID_OVER = 5, ID_UNREAD = 6, ID_REJECTED = 7,
-            ID_SUMMARY = 8, ID_ZAKAT = 9, ID_LINKED = 10;
+            ID_SUMMARY = 8, ID_ZAKAT = 9, ID_LINKED = 10, ID_OVERDAY = 11, ID_SURPLUS = 12, ID_BACKUP = 13;
 
     private Notifier() {
     }
@@ -71,7 +71,9 @@ final class Notifier {
         Data d = Store.get(c);
         String title = "سُجّل مصروف " + Money.sar(t.amount);
         String text = t.note + " • " + d.category(t.category).name
-                + "\nالمتبقي " + Money.sar(b.remaining()) + " • المسموح اليوم " + Money.sar(b.dailyAllowance(LocalDate.now()));
+                + "\nالمتبقي " + Money.sar(b.remaining()) + " • باقي لليوم " + Money.sar(b.leftToday(d.txns, LocalDate.now()));
+        if (t.category == Category.CASH)
+            text += "\nما تدفعه من هذا الكاش (التزام أو دين أو مصروف) سجّله «نقداً من الكاش» حتى لا يُحسب مرتين.";
         Intent edit = new Intent(c, AddActivity.class).putExtra(AddActivity.EXTRA_ID, t.id)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent pe = PendingIntent.getActivity(c, txnId(t), edit,
@@ -80,11 +82,18 @@ final class Notifier {
                 .putExtra(AddActivity.EXTRA_ID, t.id);
         PendingIntent pd = PendingIntent.getBroadcast(c, txnId(t), del,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        notify(c, txnId(t), builder(c, CH_SPEND, title, text)
-                .setContentIntent(pe)
-                .addAction(new Notification.Action.Builder(null, "تعديل الفئة", pe).build())
-                .addAction(new Notification.Action.Builder(null, "حذف", pd).build())
-                .build());
+        Notification.Builder nb = builder(c, CH_SPEND, title, text).setContentIntent(pe);
+        // تصحيح الفئة بضغطة: أكثر فئتين استخداماً غير الحالية
+        int req = 0;
+        for (long cat : d.topCategories(2, t.category)) {
+            Intent set = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_SETCAT)
+                    .putExtra(AddActivity.EXTRA_ID, t.id).putExtra(ActionReceiver.X_CATEGORY, cat);
+            PendingIntent ps = PendingIntent.getBroadcast(c, txnId(t) * 4 + (++req), set,
+                    PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            nb.addAction(new Notification.Action.Builder(null, d.category(cat).name, ps).build());
+        }
+        nb.addAction(new Notification.Action.Builder(null, "حذف", pd).build());
+        notify(c, txnId(t), nb.build());
     }
 
     static void cancelTxn(Context c, long id) {
@@ -160,6 +169,33 @@ final class Notifier {
         notify(c, ID_DUE, builder(c, CH_REMIND, title, sb.toString()).build());
     }
 
+    /** التزامات سُجّلت تلقائياً اليوم، مع زر إن كانت دُفعت من كاش مسحوب */
+    static void duesPaid(Context c, List<Commitment> list, List<Txn> made) {
+        StringBuilder sb = new StringBuilder();
+        double total = 0;
+        List<Long> ids = new java.util.ArrayList<>();
+        for (Txn t : made) {
+            if (sb.length() > 0) sb.append("\n");
+            sb.append("• ").append(t.note).append(": ").append(Money.sar(t.amount));
+            total += t.amount;
+            if (t.smsKey.isEmpty()) ids.add(t.id);
+        }
+        if (made.size() > 1) sb.append("\nالمجموع: ").append(Money.sar(total));
+        if (!ids.isEmpty()) sb.append("\nإذا دفعتها من كاش سحبته اضغط «دفعتها نقداً» حتى لا تُحسب مرتين.");
+        Notification.Builder nb = builder(c, CH_REMIND, "سُجّلت التزامات اليوم", sb.toString());
+        if (!ids.isEmpty()) {
+            long[] arr = new long[ids.size()];
+            for (int k = 0; k < arr.length; k++) arr[k] = ids.get(k);
+            Intent i = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_PAIDCASH)
+                    .putExtra(ActionReceiver.X_IDS, arr);
+            PendingIntent p = PendingIntent.getBroadcast(c, 49, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+            nb.addAction(new Notification.Action.Builder(null, "دفعتها نقداً", p).build());
+        }
+        Intent open = new Intent(c, CommitmentsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        nb.setContentIntent(PendingIntent.getActivity(c, 50, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        notify(c, ID_DUE, nb.build());
+    }
+
     static void payday(Context c, Budget b) {
         Data d = Store.get(c);
         StringBuilder sb = new StringBuilder("الدخل " + Money.sar(b.income()));
@@ -193,6 +229,55 @@ final class Notifier {
                     .addAction(new Notification.Action.Builder(null, "تعديل الخطة", pg).build());
         }
         notify(c, ID_PAYDAY, nb.build());
+    }
+
+    static void refund(Context c, Txn t) {
+        Data d = Store.get(c);
+        Budget b = d.budget(d.cycle(t.date()));
+        Intent edit = new Intent(c, AddActivity.class).putExtra(AddActivity.EXTRA_ID, t.id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pe = PendingIntent.getActivity(c, txnId(t), edit,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        notify(c, txnId(t), builder(c, CH_SPEND, "مبلغ مسترد " + Money.sar(t.amount),
+                t.note + " • خُصم من مصروف " + d.category(t.category).name + "\nالمتبقي " + Money.sar(b.remaining()))
+                .setContentIntent(pe).build());
+    }
+
+    /** تجاوز المسموح اليوم */
+    static void overDay(Context c, double spent, double allowed, double nextDaily) {
+        Intent i = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pi = PendingIntent.getActivity(c, 45, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        notify(c, ID_OVERDAY, builder(c, CH_ALERT, "تجاوزت المسموح اليوم",
+                "صرفت " + Money.sar(spent) + " والمسموح " + Money.sar(allowed)
+                        + ".\nالمسموح للأيام الباقية صار " + Money.sar(nextDaily) + " يومياً.")
+                .setContentIntent(pi).build());
+    }
+
+    /** فائض قرب نهاية الدورة */
+    static void surplus(Context c, double amount, Goal g, int daysLeft) {
+        Intent dep = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_SURPLUS)
+                .putExtra(ActionReceiver.X_AMOUNT, amount);
+        PendingIntent pd = PendingIntent.getBroadcast(c, 46, dep, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Intent goals = new Intent(c, GoalsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pg = PendingIntent.getActivity(c, 47, goals, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        notify(c, ID_SURPLUS, builder(c, CH_REMIND, "بقي معك " + Money.sar(amount) + " قبل الراتب",
+                (daysLeft <= 1 ? "الراتب غداً" : "باقي " + Ar.days(daysLeft) + " على الراتب")
+                        + "، وأبقينا لك مسموح اليوم. أودع الفائض في «" + g.name + "»؟")
+                .setContentIntent(pg)
+                .addAction(new Notification.Action.Builder(null, "إيداع " + Money.fmt(amount), pd).build())
+                .build());
+    }
+
+    /** تذكير بإرسال النسخة الاحتياطية خارج الجوال */
+    static void backup(Context c) {
+        Intent i = new Intent(c, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_SHARE_BACKUP, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        PendingIntent pi = PendingIntent.getActivity(c, 48, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        notify(c, ID_BACKUP, builder(c, CH_REMIND, "احفظ نسخة من بياناتك خارج الجوال",
+                "أرسل ملف النسخة الاحتياطية إلى Google Drive أو بريدك أو واتساب، حتى لا تضيع بياناتك إن ضاع الجوال.")
+                .setContentIntent(pi)
+                .addAction(new Notification.Action.Builder(null, "إرسال النسخة", pi).build())
+                .build());
     }
 
     static void cancel(Context c, int id) {

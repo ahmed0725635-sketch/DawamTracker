@@ -14,6 +14,14 @@ public final class Cycle {
     /** آخر يوم في الدورة (ضمنها) */
     public final LocalDate end;
 
+    /**
+     * الأيام التي نزل فيها الراتب فعلاً قبل موعده (من رسالة البنك): تبدأ دورة ذلك الشهر منها.
+     * تملؤها {@link Data} عند تحميل البيانات.
+     */
+    static volatile java.util.Map<YearMonth, LocalDate> earlyStarts = java.util.Collections.emptyMap();
+    /** أقصى تبكير مقبول للراتب */
+    static final int MAX_EARLY_DAYS = 10;
+
     private Cycle(YearMonth month, LocalDate start, LocalDate end) {
         this.month = month;
         this.start = start;
@@ -25,14 +33,23 @@ public final class Cycle {
         return ym.atDay(Math.max(1, Math.min(day, ym.lengthOfMonth())));
     }
 
+    /** بداية دورة شهر الراتب: يوم الراتب، أو يوم نزوله فعلاً إن نزل مبكراً */
+    public static LocalDate startOf(YearMonth month, int payday) {
+        LocalDate p = payday(month, payday);
+        LocalDate early = earlyStarts.get(month);
+        if (early != null && early.isBefore(p) && !early.isBefore(p.minusDays(MAX_EARLY_DAYS))) return early;
+        return p;
+    }
+
     public static Cycle of(YearMonth month, int payday) {
-        return new Cycle(month, payday(month, payday), payday(month.plusMonths(1), payday).minusDays(1));
+        return new Cycle(month, startOf(month, payday), startOf(month.plusMonths(1), payday).minusDays(1));
     }
 
     /** الدورة التي يقع فيها يوم معيّن */
     public static Cycle containing(LocalDate d, int payday) {
         YearMonth ym = YearMonth.from(d);
-        if (d.isBefore(payday(ym, payday))) ym = ym.minusMonths(1);
+        if (d.isBefore(startOf(ym, payday))) ym = ym.minusMonths(1);
+        else if (!d.isBefore(startOf(ym.plusMonths(1), payday))) ym = ym.plusMonths(1);
         return of(ym, payday);
     }
 
@@ -59,6 +76,7 @@ public final class Cycle {
     public LocalDate dateOfDay(int dayOfMonth) {
         LocalDate d = payday(month, dayOfMonth);
         if (d.isBefore(start)) d = payday(month.plusMonths(1), dayOfMonth);
+        if (d.isAfter(end)) d = end; // إذا بدأت الدورة التالية مبكراً
         return d;
     }
 

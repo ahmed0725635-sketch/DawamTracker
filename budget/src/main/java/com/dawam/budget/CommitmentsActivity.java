@@ -257,6 +257,20 @@ public class CommitmentsActivity extends BaseActivity {
         Txn fPaid = paidTxn;
         Switch paid = u.toggle(f.body, "دُفع في هذه الدورة", paidTxn != null);
         u.hint(f.body, "يُسجَّل الدفع تلقائياً يوم الاستحقاق؛ فعّله إذا دفعت مبكراً.");
+        android.widget.LinearLayout howBox = u.column(f.body);
+        int[] method = {Data.PAY_ACCOUNT};
+        Txn[] bank = {null};
+        Switch cashSw = null;
+        if (paidTxn == null) {
+            u.payMethod(howBox, d, c.amount, false, method, bank, null);
+        } else if (paidTxn.smsKey.isEmpty()) {
+            cashSw = u.toggle(howBox, "دُفع نقداً من الكاش (لا يُخصم مرة ثانية)", paidTxn.cash);
+        } else {
+            u.hint(howBox, "مربوط برسالة البنك، ولن يُحسب مرتين.");
+        }
+        Switch fCash = cashSw;
+        howBox.setVisibility(paid.isChecked() ? android.view.View.VISIBLE : android.view.View.GONE);
+        Ui.onToggle(paid, () -> howBox.setVisibility(paid.isChecked() ? android.view.View.VISIBLE : android.view.View.GONE));
 
         YearMonth[] fStart = start;
         EditText fMembers = members, fTurn = turn;
@@ -320,9 +334,11 @@ public class CommitmentsActivity extends BaseActivity {
             d.syncYearlyFund();
             if (paid.isChecked() && fPaid == null && c.appliesIn(cy)) {
                 LocalDate due = cy.dateOfDay(c.day);
-                d.payCommitment(c, due.isAfter(LocalDate.now()) ? LocalDate.now() : due);
+                d.payCommitmentWith(c, cy, due.isAfter(LocalDate.now()) ? LocalDate.now() : due, method[0], bank[0]);
+            } else if (paid.isChecked() && fPaid != null && fCash != null) {
+                fPaid.cash = fCash.isChecked();
             } else if (!paid.isChecked() && fPaid != null) {
-                d.removeTxn(fPaid.id);
+                d.unpayCommitment(c, cy);
             }
             Store.save(this);
             render();

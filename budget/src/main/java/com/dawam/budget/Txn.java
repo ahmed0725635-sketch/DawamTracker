@@ -12,7 +12,9 @@ import java.time.ZoneId;
 public final class Txn {
     public static final int EXPENSE = 0, INCOME = 1, SAVING = 2;
     /** المصدر */
-    public static final int MANUAL = 0, SMS = 1, COMMITMENT = 2, GOAL = 3, DEBT = 4, ADJUST = 5;
+    public static final int MANUAL = 0, SMS = 1, COMMITMENT = 2, GOAL = 3, DEBT = 4, ADJUST = 5,
+    /** مبلغ مسترد من متجر: يُخصم من مصروف الفئة بدلاً من أن يُحسب دخلاً */
+    REFUND = 6;
 
     public long id;
     public double amount;
@@ -28,6 +30,10 @@ public final class Txn {
     public String smsKey = "";
     /** مصروف دُفع نقداً من كاش سُحب سابقاً (السحب نفسه حُسب مصروفاً فلا يُحسب مرتين) */
     public boolean cash;
+    /** مصروف دُفع من مدخرات هدف (مثل عربون القاعة من هدف العرس): لا يُحسب على ميزانية الشهر */
+    public long goal;
+    /** بند الهدف الذي دُفع له (اختياري) */
+    public String item = "";
 
     public Txn() {
     }
@@ -63,7 +69,7 @@ public final class Txn {
     public JSONObject toJson() throws JSONException {
         return new JSONObject().put("id", id).put("amount", amount).put("type", type)
                 .put("category", category).put("note", note).put("time", time)
-                .put("source", source).put("ref", ref).put("smsKey", smsKey).put("cash", cash);
+                .put("source", source).put("ref", ref).put("smsKey", smsKey).put("cash", cash).put("goal", goal).put("item", item);
     }
 
     public static Txn fromJson(JSONObject o) {
@@ -74,6 +80,8 @@ public final class Txn {
         t.ref = o.optLong("ref", 0);
         t.smsKey = o.optString("smsKey", "");
         t.cash = o.optBoolean("cash", false);
+        t.goal = o.optLong("goal", 0);
+        t.item = o.optString("item", "");
         return t;
     }
 }

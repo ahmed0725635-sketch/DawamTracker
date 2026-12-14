@@ -95,10 +95,67 @@ public class ReportsActivity extends BaseActivity {
         ui.tool(er, R.drawable.ic_doc, R.color.t_red, "PDF لهذه الدورة",
                 v -> Files.share(this, CyclePdf.write(this, cycle), "application/pdf", "ميزانيتي — " + cycle.label()));
 
-        List<Txn> txns = d.txnsIn(cycle);
-        LinearLayout list = ui.section(col, "الحركات (" + txns.size() + ")", R.drawable.ic_list, R.color.t_slate);
-        if (txns.isEmpty()) ui.hint(list, "لا حركات في هذه الدورة.");
-        for (Txn x : txns) MainActivity.txnRow(this, ui, list, d, x);
+        LinearLayout list = ui.section(col, "الحركات", R.drawable.ic_list, R.color.t_slate);
+        android.widget.EditText q = ui.field(list, query, "بحث: متجر، وصف، أو مبلغ");
+        List<Category> cats = d.visibleCategories();
+        String[] names = new String[cats.size() + 1];
+        names[0] = "كل الفئات";
+        for (int i = 0; i < cats.size(); i++) names[i + 1] = cats.get(i).name;
+        LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        Runnable refresh = () -> fillResults(results, d, cats);
+        ui.choiceRow(list, "الفئة", names, catFilter, refresh);
+        android.widget.Switch all = ui.toggle(list, "البحث في كل الدورات", allCycles);
+        Ui.onToggle(all, () -> {
+            allCycles = all.isChecked();
+            refresh.run();
+        });
+        list.addView(results, Ui.wide());
+        q.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence x, int a, int b, int c) {
+            }
+
+            public void onTextChanged(CharSequence x, int a, int b, int c) {
+            }
+
+            public void afterTextChanged(android.text.Editable e) {
+                query = e.toString();
+                refresh.run();
+            }
+        });
+        refresh.run();
+    }
+
+    private String query = "";
+    private final int[] catFilter = {0};
+    private boolean allCycles;
+
+    /** نتائج البحث والتصفية مع مجموعها */
+    private void fillResults(LinearLayout box, Data d, List<Category> cats) {
+        box.removeAllViews();
+        String q = Money.westernDigits(query.trim()).toLowerCase(java.util.Locale.ROOT);
+        double qAmount = Money.parse(q, -1);
+        long cat = catFilter[0] == 0 ? -1 : cats.get(catFilter[0] - 1).id;
+        List<Txn> src = allCycles ? new java.util.ArrayList<>(d.txns) : d.txnsIn(cycle);
+        src.sort((a, b) -> Long.compare(b.time, a.time));
+        List<Txn> out = new java.util.ArrayList<>();
+        double total = 0;
+        for (Txn t : src) {
+            if (cat >= 0 && (t.category != cat || t.type == Txn.SAVING)) continue;
+            if (!q.isEmpty()) {
+                String hay = (t.note + " " + d.category(t.category).name).toLowerCase(java.util.Locale.ROOT);
+                boolean amountHit = qAmount > 0 && Math.abs(t.amount - qAmount) < 0.5;
+                if (!hay.contains(q) && !amountHit) continue;
+            }
+            out.add(t);
+            if (t.type == Txn.EXPENSE) total += t.amount;
+            else if (t.source == Txn.REFUND) total -= t.amount;
+        }
+        boolean filtered = !q.isEmpty() || cat >= 0 || allCycles;
+        TextView sum = ui.hint(box, out.isEmpty() ? "لا نتائج."
+                : Ar.ops(out.size()) + (filtered && total > 0 ? " • مجموع المصاريف " + Money.sar(total) : ""));
+        sum.setPadding(0, ui.dp(8), 0, 0);
+        for (int i = 0; i < Math.min(out.size(), 300); i++) MainActivity.txnRow(this, ui, box, d, out.get(i));
     }
 
     private ImageButton navButton(int icon, String desc) {

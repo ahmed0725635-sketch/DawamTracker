@@ -58,6 +58,17 @@ public final class Settings {
     public java.time.LocalDate zakatStart;
     /** آخر يوم أُرسل فيه تنبيه الزكاة (حتى لا يتكرر يومياً) */
     public java.time.LocalDate zakatNotified;
+    /** تنبيه عند تجاوز المسموح اليوم */
+    public boolean dailyAlert = true;
+    public java.time.LocalDate dailyAlerted;
+    /** اقتراح إيداع فائض نهاية الدورة */
+    public boolean surplusPrompt = true;
+    public YearMonth surplusNotified;
+    /** تذكير شهري بإرسال النسخة الاحتياطية خارج الجوال */
+    public boolean backupReminder = true;
+    public java.time.LocalDate backupRemindedAt;
+    /** آخر دورة أُرسل فيها إشعار خطة يوم الراتب (لا يتكرر إذا نزل الراتب مبكراً) */
+    public YearMonth paydayNotified;
 
     public boolean lockOn() {
         return pinHash != null && !pinHash.isEmpty();
@@ -102,7 +113,11 @@ public final class Settings {
                 .put("pinHash", pinHash).put("pinSalt", pinSalt).put("lockBiometric", lockBiometric)
                 .put("overtimeGoal", overtimeGoal).put("planReminder", planReminder).put("cycleSummary", cycleSummary)
                 .put("goldGram", goldGram).put("zakatStart", zakatStart == null ? "" : zakatStart.toString())
-                .put("zakatNotified", zakatNotified == null ? "" : zakatNotified.toString());
+                .put("zakatNotified", zakatNotified == null ? "" : zakatNotified.toString())
+                .put("dailyAlert", dailyAlert).put("dailyAlerted", str(dailyAlerted))
+                .put("surplusPrompt", surplusPrompt).put("surplusNotified", str(surplusNotified))
+                .put("backupReminder", backupReminder).put("backupRemindedAt", str(backupRemindedAt))
+                .put("paydayNotified", str(paydayNotified));
     }
 
     public static Settings fromJson(JSONObject o) {
@@ -140,6 +155,13 @@ public final class Settings {
         s.goldGram = Math.max(0, o.optDouble("goldGram", 0));
         s.zakatStart = date(o.optString("zakatStart", ""));
         s.zakatNotified = date(o.optString("zakatNotified", ""));
+        s.dailyAlert = o.optBoolean("dailyAlert", true);
+        s.dailyAlerted = date(o.optString("dailyAlerted", ""));
+        s.surplusPrompt = o.optBoolean("surplusPrompt", true);
+        s.surplusNotified = Commitment.month(o.optString("surplusNotified", ""));
+        s.backupReminder = o.optBoolean("backupReminder", true);
+        s.backupRemindedAt = date(o.optString("backupRemindedAt", ""));
+        s.paydayNotified = Commitment.month(o.optString("paydayNotified", ""));
         return s;
     }
 
@@ -153,5 +175,9 @@ public final class Settings {
 
     static int clamp(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
+    }
+
+    private static String str(Object o) {
+        return o == null ? "" : o.toString();
     }
 }
