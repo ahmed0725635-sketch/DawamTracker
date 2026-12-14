@@ -28,7 +28,7 @@ public final class Store {
                 data = Data.fresh();
             }
         }
-        Cycle.earlyStarts = data.salaryDates; // قد يكون ملف استعادة أُلغي قد غيّرها
+        data.bindStarts(java.time.LocalDate.now()); // الراتب المبكر أو المتأخر
         return data;
     }
 

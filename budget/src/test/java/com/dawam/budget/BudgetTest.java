@@ -742,6 +742,157 @@ public class BudgetTest {
         assertTrue(roundTrip(d).txn(made.get(0).id).cash);
     }
 
+    /* ---------------- صندوق المراجعة، التحويل الداخلي، التقسيط، العملات، الراتب المتأخر ---------------- */
+
+    private static SmsParser.Result parse(String text) {
+        SmsParser.Result r = SmsParser.parse(text);
+        assertNotNull(text, r);
+        return r;
+    }
+
+    @Test
+    public void transferNeedsReviewAndOwnTransferIsNotSpending() {
+        Data d = salaryData();
+        LocalDate day = LocalDate.of(2026, 12, 15);
+        SmsParser.Result r = parse("حوالة صادرة\nمبلغ: SAR 2000\nإلى: AHMED SAVINGS\nالرصيد: 5,400.50");
+        assertTrue(r.transfer);
+        assertEquals(5400.5, r.balance, E);
+        Data.Capture c = d.capture(r, "x1", at(2026, 12, 15, 9));
+        assertEquals(Data.Capture.ADDED, c.status);
+        assertTrue(c.txn.review);
+        assertEquals(1, d.reviewQueue().size());
+        assertEquals(5400.5, d.settings.bankBalance, E);
+        assertEquals(2000, d.budget(d.cycle(day)).spent, E);
+        d.markTransfer(c.txn);
+        assertTrue(d.reviewQueue().isEmpty());
+        assertEquals(0, d.budget(d.cycle(day)).spent, E);
+        // الحوالة القادمة لنفس الحساب تُعرف تلقائياً
+        Data.Capture c2 = d.capture(parse("حوالة صادرة\nمبلغ: SAR 500\nإلى: AHMED SAVINGS"), "x2", at(2026, 12, 20, 9));
+        assertEquals(Txn.TRANSFER, c2.txn.type);
+        assertFalse(c2.txn.review);
+        assertEquals(0, d.budget(d.cycle(day)).spent, E);
+        Data rt = roundTrip(d);
+        assertEquals(Txn.TRANSFER, rt.txn(c2.txn.id).type);
+        // مشتريات عادية وسحب الصراف لا تحتاج مراجعة، والمبالغ الكبيرة تحتاج
+        assertFalse(d.capture(sms(45, "STARBUCKS"), "x3", at(2026, 12, 20, 10)).txn.review);
+        assertFalse(d.capture(parse("سحب نقدي\nمبلغ: SAR 1500\nصراف"), "x4", at(2026, 12, 20, 11)).txn.review);
+        assertTrue(d.capture(sms(1800, "EXTRA STORES"), "x5", at(2026, 12, 20, 12)).txn.review);
+        d.settings.reviewOn = false;
+        assertFalse(d.capture(parse("حوالة صادرة\nمبلغ: SAR 300\nإلى: خالد"), "x6", at(2026, 12, 20, 13)).txn.review);
+    }
+
+    @Test
+    public void reviewResolvesToDebtCommitmentOrGoal() {
+        Data d = salaryData();
+        Debt debt = new Debt();
+        debt.id = 90;
+        debt.person = "عبدوش";
+        debt.amount = 800;
+        d.debts.add(debt);
+        Commitment fam = new Commitment();
+        fam.id = 91;
+        fam.name = "العائلة";
+        fam.amount = 1500;
+        fam.day = 25;
+        fam.category = Category.FAMILY;
+        d.commitments.add(fam);
+        Goal g = new Goal();
+        g.id = 92;
+        g.name = "طوارئ";
+        g.target = 17000;
+        d.goals.add(g);
+        LocalDate day = LocalDate.of(2026, 12, 15);
+        Txn a = d.capture(parse("حوالة صادرة\nمبلغ: SAR 700\nإلى: عبدالله"), "r1", at(2026, 12, 15, 9)).txn;
+        Txn b2 = d.capture(parse("حوالة صادرة\nمبلغ: SAR 1400\nإلى: الوالد"), "r2", at(2026, 12, 15, 10)).txn;
+        Txn c = d.capture(parse("حوالة صادرة\nمبلغ: SAR 1750\nإلى: حساب الادخار"), "r3", at(2026, 12, 15, 11)).txn;
+        assertEquals(3, d.reviewQueue().size());
+        d.resolveDebt(a, debt);
+        d.resolveCommitment(b2, fam);
+        d.resolveGoal(c, g);
+        assertTrue(d.reviewQueue().isEmpty());
+        Budget b = d.budget(d.cycle(day));
+        assertEquals(2100, b.spent, E);
+        assertEquals(0, b.reserved, E);
+        assertEquals(1750, b.saved, E);
+        assertEquals(100, debt.rest(), E);
+        assertEquals(1750, d.savedIn(g), E);
+        assertEquals(3, d.txns.size());
+    }
+
+    @Test
+    public void installmentBecomesCommitment() {
+        Data d = salaryData();
+        SmsParser.Result r = parse("شراء عبر الإنترنت\nمبلغ: SAR 250\nلدى: TABBY*NOON");
+        assertTrue(r.bnpl);
+        Txn t = d.capture(r, "b1", at(2026, 12, 16, 9)).txn;
+        assertTrue(t.review);
+        Commitment c = d.installment(t, 3, "");
+        assertFalse(t.review);
+        assertEquals(Txn.COMMITMENT, t.source);
+        assertEquals(java.time.YearMonth.of(2026, 12), c.start);
+        assertEquals(java.time.YearMonth.of(2027, 3), c.end);
+        Cycle dec = d.cycle(LocalDate.of(2026, 12, 16));
+        Budget b = d.budget(dec);
+        assertEquals(250, b.spent, E);
+        assertEquals(0, b.reserved, E);
+        assertEquals(250, d.budget(dec.next(13)).reserved, E);
+        assertEquals(0, d.budget(d.cycle(java.time.YearMonth.of(2027, 4))).reserved, E);
+    }
+
+    @Test
+    public void foreignCurrencyPurchase() {
+        SmsParser.Result r = parse("شراء عبر الإنترنت\nمبلغ: USD 20\nلدى: NETFLIX");
+        assertEquals(75, r.amount, E);
+        assertEquals("USD 20", r.fx);
+        Data d = salaryData();
+        Txn t = d.capture(r, "f1", at(2026, 12, 16, 9)).txn;
+        assertTrue(t.review);
+        assertTrue(t.note.contains("USD 20"));
+        // إذا ذُكر المبلغ بالريال يُعتمد
+        assertEquals(76.4, parse("شراء\nمبلغ: SAR 76.40\nبقيمة USD 20\nلدى: NETFLIX").amount, E);
+    }
+
+    @Test
+    public void lateSalaryKeepsCycleOpen() {
+        Data d = salaryData();
+        assertNull(d.waitingSalary(LocalDate.of(2026, 12, 13))); // لم تصل رسالة راتب من قبل
+        d.salaryArrived(10000, LocalDate.of(2026, 11, 13));
+        d.bindStarts(LocalDate.of(2026, 12, 13));
+        assertEquals(java.time.YearMonth.of(2026, 12), d.waitingSalary(LocalDate.of(2026, 12, 13)));
+        assertEquals(java.time.YearMonth.of(2026, 11), d.cycle(LocalDate.of(2026, 12, 13)).month);
+        d.bindStarts(LocalDate.of(2026, 12, 14));
+        assertEquals(java.time.YearMonth.of(2026, 11), d.cycle(LocalDate.of(2026, 12, 14)).month);
+        // وصل يوم 15
+        assertEquals(java.time.YearMonth.of(2026, 12), d.salaryArrived(10000, LocalDate.of(2026, 12, 15)));
+        assertNull(d.waitingSalary(LocalDate.of(2026, 12, 15)));
+        Cycle dec = d.cycle(LocalDate.of(2026, 12, 15));
+        assertEquals(java.time.YearMonth.of(2026, 12), dec.month);
+        assertEquals(LocalDate.of(2026, 12, 15), dec.start);
+        assertEquals(LocalDate.of(2026, 12, 14), d.cycle(java.time.YearMonth.of(2026, 11)).end);
+        // بعد أسبوع من الموعد تبدأ الدورة على أي حال
+        d.bindStarts(LocalDate.of(2027, 1, 20));
+        assertNull(d.waitingSalary(LocalDate.of(2027, 1, 20)));
+        d.settings.waitSalary = false;
+        assertNull(d.waitingSalary(LocalDate.of(2027, 1, 13)));
+        d.bindStarts(LocalDate.of(2026, 12, 14));
+    }
+
+    @Test
+    public void undoDeleteAndTomorrowAllowance() {
+        Data d = salaryData();
+        Txn t = d.add(new Txn(300, Txn.EXPENSE, Category.FOOD, "عشاء", at(2026, 12, 14, 20)));
+        assertTrue(d.deleteTxn(t.id, 1000));
+        assertNull(d.txn(t.id));
+        assertNotNull(d.undoDelete());
+        assertNotNull(d.txn(t.id));
+        assertNull(d.undoDelete());
+        Budget b = d.budget(d.cycle(LocalDate.of(2026, 12, 14)));
+        int days = b.cycle.daysLeft(LocalDate.of(2026, 12, 14));
+        assertEquals(b.remaining() / (days - 1), b.tomorrow(LocalDate.of(2026, 12, 14)), E);
+        assertEquals(-1, b.tomorrow(b.cycle.end), E);
+        assertEquals(b.remaining() + b.reserved, d.expectedBalance(LocalDate.of(2026, 12, 14)), E);
+    }
+
     private static Data roundTrip(Data d) {
         try {
             return Data.fromJson(d.toJsonString());

@@ -69,6 +69,21 @@ public final class Settings {
     public java.time.LocalDate backupRemindedAt;
     /** آخر دورة أُرسل فيها إشعار خطة يوم الراتب (لا يتكرر إذا نزل الراتب مبكراً) */
     public YearMonth paydayNotified;
+    /** مراجعة الحوالات وشحن المحافظ والتقسيط والعملات الأجنبية والمبالغ الكبيرة قبل احتسابها */
+    public boolean reviewOn = true;
+    public double reviewAbove = 1000;
+    /** ملخص يومي واحد بدلاً من إشعار لكل مصروف (ما يحتاج مراجعة يبقى له إشعار) */
+    public boolean digest;
+    /** آخر رصيد ذكرته رسالة البنك، ووقتها */
+    public double bankBalance = -1;
+    public long bankBalanceAt;
+    /** مراجعة أسبوعية للرصيد */
+    public boolean weeklyCheck = true;
+    public java.time.LocalDate weeklyCheckedAt;
+    /** انتظار رسالة الراتب إذا تأخر (بعد أن وصلت رسالة راتب مرة على الأقل) */
+    public boolean waitSalary = true;
+    /** آخر دخل غير معتاد اقتُرح ادخاره (لا يتكرر) */
+    public long bonusAskedId;
 
     public boolean lockOn() {
         return pinHash != null && !pinHash.isEmpty();
@@ -117,7 +132,11 @@ public final class Settings {
                 .put("dailyAlert", dailyAlert).put("dailyAlerted", str(dailyAlerted))
                 .put("surplusPrompt", surplusPrompt).put("surplusNotified", str(surplusNotified))
                 .put("backupReminder", backupReminder).put("backupRemindedAt", str(backupRemindedAt))
-                .put("paydayNotified", str(paydayNotified));
+                .put("paydayNotified", str(paydayNotified))
+                .put("reviewOn", reviewOn).put("reviewAbove", reviewAbove).put("digest", digest)
+                .put("bankBalance", bankBalance).put("bankBalanceAt", bankBalanceAt)
+                .put("weeklyCheck", weeklyCheck).put("weeklyCheckedAt", str(weeklyCheckedAt))
+                .put("waitSalary", waitSalary).put("bonusAskedId", bonusAskedId);
     }
 
     public static Settings fromJson(JSONObject o) {
@@ -162,6 +181,15 @@ public final class Settings {
         s.backupReminder = o.optBoolean("backupReminder", true);
         s.backupRemindedAt = date(o.optString("backupRemindedAt", ""));
         s.paydayNotified = Commitment.month(o.optString("paydayNotified", ""));
+        s.reviewOn = o.optBoolean("reviewOn", true);
+        s.reviewAbove = Math.max(0, o.optDouble("reviewAbove", 1000));
+        s.digest = o.optBoolean("digest", false);
+        s.bankBalance = o.optDouble("bankBalance", -1);
+        s.bankBalanceAt = o.optLong("bankBalanceAt", 0);
+        s.weeklyCheck = o.optBoolean("weeklyCheck", true);
+        s.weeklyCheckedAt = date(o.optString("weeklyCheckedAt", ""));
+        s.waitSalary = o.optBoolean("waitSalary", true);
+        s.bonusAskedId = o.optLong("bonusAskedId", 0);
         return s;
     }
 

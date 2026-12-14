@@ -21,6 +21,8 @@ public final class Cycle {
     static volatile java.util.Map<YearMonth, LocalDate> earlyStarts = java.util.Collections.emptyMap();
     /** أقصى تبكير مقبول للراتب */
     static final int MAX_EARLY_DAYS = 10;
+    /** الراتب المتأخر: تبقى الدورة السابقة مستمرة حتى يصل (بحد أقصى) */
+    static final int MAX_LATE_DAYS = 7;
 
     private Cycle(YearMonth month, LocalDate start, LocalDate end) {
         this.month = month;
@@ -37,7 +39,8 @@ public final class Cycle {
     public static LocalDate startOf(YearMonth month, int payday) {
         LocalDate p = payday(month, payday);
         LocalDate early = earlyStarts.get(month);
-        if (early != null && early.isBefore(p) && !early.isBefore(p.minusDays(MAX_EARLY_DAYS))) return early;
+        if (early != null && !early.isBefore(p.minusDays(MAX_EARLY_DAYS)) && !early.isAfter(p.plusDays(MAX_LATE_DAYS)))
+            return early;
         return p;
     }
 

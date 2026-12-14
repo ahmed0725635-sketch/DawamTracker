@@ -17,7 +17,8 @@ final class Notifier {
     static final String CH_REMIND = "reminders";
 
     static final int ID_DAILY = 2, ID_DUE = 3, ID_PAYDAY = 4, ID_OVER = 5, ID_UNREAD = 6, ID_REJECTED = 7,
-            ID_SUMMARY = 8, ID_ZAKAT = 9, ID_LINKED = 10, ID_OVERDAY = 11, ID_SURPLUS = 12, ID_BACKUP = 13;
+            ID_SUMMARY = 8, ID_ZAKAT = 9, ID_LINKED = 10, ID_OVERDAY = 11, ID_SURPLUS = 12, ID_BACKUP = 13,
+            ID_BALANCE = 14, ID_BONUS = 15, ID_SALARY_WAIT = 16;
 
     private Notifier() {
     }
@@ -69,6 +70,11 @@ final class Notifier {
     /** مصروف التُقط من رسالة البنك، مع زرّي تعديل وحذف */
     static void captured(Context c, Txn t, Budget b) {
         Data d = Store.get(c);
+        if (t.review) {
+            review(c, t);
+            return;
+        }
+        if (d.settings.digest) return; // يظهر في الملخص اليومي
         String title = "سُجّل مصروف " + Money.sar(t.amount);
         String text = t.note + " • " + d.category(t.category).name
                 + "\nالمتبقي " + Money.sar(b.remaining()) + " • باقي لليوم " + Money.sar(b.leftToday(d.txns, LocalDate.now()));
@@ -299,6 +305,104 @@ final class Notifier {
         notify(c, ID_ZAKAT, builder(c, CH_REMIND, "حال الحول على مدخراتك",
                 "مدخراتك " + Money.sar(saved) + " بلغت النصاب سنة هجرية كاملة. الزكاة الواجبة تقريباً "
                         + Money.sar(amount) + " (2.5%).").setContentIntent(pi).build());
+    }
+
+    /** عملية تحتاج تحديد نوعها: مصروف، أو تحويل لحسابك، أو غير ذلك */
+    static void review(Context c, Txn t) {
+        Data d = Store.get(c);
+        String title = "ما هذه العملية؟ " + Money.sar(t.amount);
+        String text = t.note + "\n" + Review.reason(d, t)
+                + "\nتُحسب مصروفاً حتى تحددها.";
+        Intent open = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_REVIEW, t.id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent po = PendingIntent.getActivity(c, txnId(t), open,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Builder nb = builder(c, CH_SPEND, title, text).setContentIntent(po);
+        Intent ok = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_CONFIRM)
+                .putExtra(AddActivity.EXTRA_ID, t.id);
+        nb.addAction(new Notification.Action.Builder(null, "مصروف",
+                PendingIntent.getBroadcast(c, txnId(t) * 4 + 1, ok,
+                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        Intent tr = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_TRANSFER)
+                .putExtra(AddActivity.EXTRA_ID, t.id);
+        nb.addAction(new Notification.Action.Builder(null, "تحويل لحسابي",
+                PendingIntent.getBroadcast(c, txnId(t) * 4 + 2, tr,
+                        PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        nb.addAction(new Notification.Action.Builder(null, "غير ذلك…", po).build());
+        notify(c, txnId(t), nb.build());
+    }
+
+    /** ملخص اليوم بدلاً من إشعار لكل مصروف */
+    static void digest(Context c, List<Txn> today, double spent, double allowance, int pending) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(spent > 0 ? "صرفت اليوم " + Money.sar(spent) + " في " + today.size() + " عملية"
+                : "لم تسجّل مصاريف اليوم");
+        sb.append(" • المسموح ").append(Money.sar(allowance));
+        int k = 0;
+        for (Txn t : today) {
+            if (k++ == 5) {
+                sb.append("\n…");
+                break;
+            }
+            sb.append("\n• ").append(t.note.isEmpty() ? "مصروف" : t.note).append(": ").append(Money.sar(t.amount));
+        }
+        if (pending > 0) sb.append("\n").append(pending).append(" عملية تنتظر أن تحدد نوعها.");
+        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        notify(c, ID_DAILY, builder(c, CH_REMIND, "ملخص اليوم", sb.toString())
+                .setContentIntent(PendingIntent.getActivity(c, 41, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT))
+                .addAction(new Notification.Action.Builder(null, "إضافة مصروف", addExpense(c, 40)).build())
+                .build());
+    }
+
+    /** مراجعة أسبوعية: هل رصيدك في البنك كما يتوقع التطبيق؟ */
+    static void balanceCheck(Context c, double expected, double bank) {
+        String text = "يتوقع التطبيق أن رصيد حسابك حوالي " + Money.sar(expected) + ".";
+        Notification.Builder nb;
+        if (bank >= 0) {
+            double diff = expected - bank;
+            text += "\nآخر رسالة من البنك: " + Money.sar(bank)
+                    + (Math.abs(diff) < 1 ? "، مطابق ✓" : "، الفرق " + Money.sar(Math.abs(diff))
+                    + (diff > 0 ? " (مصاريف لم تُسجَّل؟)" : " (دخل لم يُسجَّل؟)"));
+        } else {
+            text += "\nإذا اختلف عن رصيدك الفعلي اضغط «مطابقة».";
+        }
+        Intent match = new Intent(c, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_MATCH, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        nb = builder(c, CH_REMIND, "مراجعة الرصيد الأسبوعية", text)
+                .setContentIntent(PendingIntent.getActivity(c, 52, match, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        if (bank >= 0 && Math.abs(expected - bank) >= 1) {
+            Intent fix = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_MATCH).putExtra(ActionReceiver.X_AMOUNT, bank);
+            nb.addAction(new Notification.Action.Builder(null, "مطابقة مع " + Money.fmt(bank),
+                    PendingIntent.getBroadcast(c, 53, fix, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        }
+        Intent ok = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_BALANCE_OK);
+        nb.addAction(new Notification.Action.Builder(null, "مطابق", PendingIntent.getBroadcast(c, 54, ok,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        nb.addAction(new Notification.Action.Builder(null, "مطابقة يدوياً", PendingIntent.getActivity(c, 55, match,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build());
+        notify(c, ID_BALANCE, nb.build());
+    }
+
+    /** دخل أكبر من المعتاد: اقتراح ادخار جزء منه */
+    static void bonus(Context c, double extra, Goal g) {
+        double half = Math.round(extra / 2);
+        Intent dep = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_BONUS)
+                .putExtra(ActionReceiver.X_AMOUNT, half).putExtra(ActionReceiver.X_GOAL, g.id);
+        notify(c, ID_BONUS, builder(c, CH_REMIND, "دخل إضافي " + Money.sar(extra),
+                "وصلك أكثر من المعتاد. أودع نصفه (" + Money.sar(half) + ") في «" + g.name + "» قبل أن يذوب في المصاريف؟")
+                .addAction(new Notification.Action.Builder(null, "إيداع " + Money.fmt(half),
+                        PendingIntent.getBroadcast(c, 56, dep, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
+                .build());
+    }
+
+    /** موعد الراتب حلّ ولم تصل رسالته */
+    static void salaryWait(Context c, java.time.YearMonth m) {
+        Intent arrived = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_SALARY_IN);
+        notify(c, ID_SALARY_WAIT, builder(c, CH_REMIND, "لم تصل رسالة الراتب بعد",
+                "تبقى الدورة الحالية مستمرة حتى يصل الراتب، فلا يبدو أن معك مالاً ليس معك. إذا نزل ولم تصل رسالته اضغط «وصل الراتب».")
+                .addAction(new Notification.Action.Builder(null, "وصل الراتب",
+                        PendingIntent.getBroadcast(c, 57, arrived, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT)).build())
+                .build());
     }
 
     static void daily(Context c, double spentToday, double allowance) {

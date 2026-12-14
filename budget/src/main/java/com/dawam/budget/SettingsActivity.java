@@ -26,6 +26,7 @@ public class SettingsActivity extends BaseActivity {
     static final String EXTRA_SECTION = "section";
     /** من إشعار التذكير الشهري: يفتح مشاركة ملف النسخة الاحتياطية مباشرة */
     static final String EXTRA_SHARE_BACKUP = "share_backup";
+    static final String EXTRA_MATCH = "match_balance";
     static final int REQ_RESTORE = 32, REQ_NOTIF = 33;
     /** خيارات تأخير الأوفر تايم بالترتيب المعروض */
     static final int[] DELAYS = {2, 1, 3, 0};
@@ -37,8 +38,9 @@ public class SettingsActivity extends BaseActivity {
 
     private Ui ui;
     private EditText salary, payday;
-    private Switch otAuto, sms, daily, alerts, requireKey, planRem, summary, dayAlert, surplus, backupRem;
-    private EditText gold;
+    private Switch otAuto, sms, daily, alerts, requireKey, planRem, summary, dayAlert, surplus, backupRem,
+            reviewSw, digestSw, weeklySw, waitSw;
+    private EditText gold, reviewAbove;
     private RadioGroup delay, percent;
     private final int[] reminder = new int[1];
 
@@ -50,6 +52,9 @@ public class SettingsActivity extends BaseActivity {
         render();
         if (b == null && getIntent().getBooleanExtra(EXTRA_SHARE_BACKUP, false)) {
             getWindow().getDecorView().post(this::shareBackup);
+        }
+        if (b == null && getIntent().getBooleanExtra(EXTRA_MATCH, false)) {
+            getWindow().getDecorView().post(this::matchBalance);
         }
         String section = getIntent().getStringExtra(EXTRA_SECTION);
         if (section != null) {
@@ -143,6 +148,14 @@ public class SettingsActivity extends BaseActivity {
         }
         ui.secondary(sm, "طريقة الإعداد خطوة بخطوة", v -> macroDroidHelp());
         ui.secondary(sm, "نسخ اسم الإجراء", v -> copy(BankTextReceiver.ACTION));
+        ui.title(sm, "مراجعة العمليات").setPadding(0, ui.dp(14), 0, 0);
+        reviewSw = ui.toggle(sm, "اسألني عن الحوالات وشحن المحافظ والتقسيط والعملات الأجنبية", s.reviewOn);
+        ui.label(sm, "واسألني أيضاً عن أي عملية من (ريال، 0 = لا)");
+        reviewAbove = ui.money(sm, s.reviewAbove);
+        ui.hint(sm, "يصلك إشعار «ما هذه العملية؟» بأزرار: مصروف، تحويل لحسابي، أو سداد دين أو التزام أو ادخار. "
+                + "هكذا لا تُحسب الحوالة لحسابك أو سداد الدين مصروفاً مرتين. والمشتريات العادية تبقى تلقائية.");
+        waitSw = ui.toggle(sm, "إذا تأخر الراتب: تبقى الدورة الحالية حتى تصل رسالته", s.waitSalary);
+        ui.hint(sm, "يعمل بعد أن تصل رسالة راتب واحدة على الأقل. يصلك إشعار فيه «وصل الراتب» إن نزل دون رسالة.");
         requireKey = ui.toggle(sm, "اشتراط رمز الأمان", s.requireKey);
         ui.hint(sm, "يمنع أي تطبيق آخر من إضافة مصاريف وهمية. أضف في «أرسل هدف» إضافة ثانية اسمها key وقيمتها:");
         android.widget.TextView key = ui.title(sm, s.bankKey());
@@ -160,6 +173,9 @@ public class SettingsActivity extends BaseActivity {
             reminder[0] = h * 60 + m;
             time.setText("وقت التذكير: " + hhmm(reminder[0]));
         }, reminder[0] / 60, reminder[0] % 60, true).show());
+        digestSw = ui.toggle(al, "ملخص يومي واحد بدلاً من إشعار لكل مصروف", s.digest);
+        ui.hint(al, "يصلك الملخص في وقت التذكير. العمليات التي تحتاج مراجعة يبقى لها إشعار.");
+        weeklySw = ui.toggle(al, "مراجعة أسبوعية: هل رصيد البنك مطابق؟", s.weeklyCheck);
         alerts = ui.toggle(al, "تنبيه عند الاقتراب من ميزانية فئة أو تجاوزها", s.budgetAlerts);
         ui.label(al, "التنبيه المبكر عند صرف");
         percent = ui.segments(al, new String[]{"70%", "80%", "90%"}, s.alertPercent <= 70 ? 0 : s.alertPercent >= 90 ? 2 : 1);
@@ -290,6 +306,12 @@ public class SettingsActivity extends BaseActivity {
         s.dailyAlert = dayAlert.isChecked();
         s.surplusPrompt = surplus.isChecked();
         s.backupReminder = backupRem.isChecked();
+        s.reviewOn = reviewSw.isChecked();
+        s.reviewAbove = Math.max(0, Ui.read(reviewAbove, s.reviewAbove));
+        s.digest = digestSw.isChecked();
+        s.weeklyCheck = weeklySw.isChecked();
+        s.waitSalary = waitSw.isChecked();
+        d.bindStarts(LocalDate.now());
         double g = Ui.read(gold, 0);
         if (Math.abs(g - s.goldGram) > 0.004) {
             s.goldGram = Math.max(0, g);

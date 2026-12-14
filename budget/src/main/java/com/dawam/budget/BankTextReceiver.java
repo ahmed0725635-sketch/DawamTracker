@@ -121,8 +121,14 @@ public class BankTextReceiver extends BroadcastReceiver {
         status(c, S_SALARY, Money.fmt(amount));
         if (m == null) return;
         Store.save(c);
+        Notifier.cancel(c, Notifier.ID_SALARY_WAIT);
         Cycle cy = d.cycle(m);
         if (cy.contains(today)) ActionReceiver.newCycle(c, d, cy);
+        // أكثر من المعتاد (مكافأة، راتب إجازة…): اقتراح ادخار نصف الزيادة
+        double extra = amount - d.settings.salary;
+        Goal g = d.surplusGoal();
+        if (d.settings.salary > 0 && extra >= Math.max(500, d.settings.salary * 0.1) && g != null)
+            Notifier.bonus(c, extra, g);
     }
 
     /** وصف نتيجة آخر نص للإعدادات */

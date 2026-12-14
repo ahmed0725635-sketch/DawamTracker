@@ -41,7 +41,7 @@ public class AddActivity extends BaseActivity {
     private final List<View> catTiles = new ArrayList<>();
     private RadioGroup seg;
     private TextView pasteInfo;
-    private android.widget.Switch cashSw, favSw;
+    private android.widget.Switch cashSw, favSw, transferSw;
     /** الدفع من مدخرات هدف: 0 = من الراتب */
     private final int[] goalSel = {0};
     private final int[] itemSel = {0};
@@ -111,7 +111,7 @@ public class AddActivity extends BaseActivity {
         }
         Data d = Store.get(this);
         Long learned = r.merchant.isEmpty() ? null : d.merchantCats.get(Data.merchantKey(r.merchant));
-        if (learned != null) r.category = learned;
+        if (learned != null && d.category(learned).id == learned) r.category = learned;
         type = Txn.EXPENSE;
         if (seg != null) seg.check(seg.getChildAt(0).getId());
         catBox.setVisibility(View.VISIBLE);
@@ -197,6 +197,10 @@ public class AddActivity extends BaseActivity {
         if (editing != null && editing.source == Txn.SMS) {
             ui.hint(more, "سُجّلت من رسالة البنك. إذا غيّرت الفئة يتذكرها التطبيق لهذا المتجر في المرات القادمة.");
         }
+        if (editing != null && (editing.type == Txn.TRANSFER || editing.type == Txn.EXPENSE && editing.source == Txn.SMS)) {
+            transferSw = ui.toggle(more, "تحويل لحسابي أو شحن محفظتي (ليس مصروفاً)", editing.type == Txn.TRANSFER);
+            ui.hint(more, "لا يُحسب مصروفاً ولا دخلاً، ويتذكر التطبيق هذا المستفيد للمرات القادمة.");
+        }
         if (!payGoals.isEmpty() && !locked && !refund && (editing == null || editing.source != Txn.COMMITMENT)) {
             goalBox = ui.column(more);
             String[] names = new String[payGoals.size() + 1];
@@ -223,7 +227,7 @@ public class AddActivity extends BaseActivity {
             ui.danger(col, "حذف الحركة", v -> new AlertDialog.Builder(this)
                     .setMessage("حذف هذه الحركة؟")
                     .setPositiveButton("حذف", (x, w) -> {
-                        Store.get(this).removeTxn(editing.id);
+                        Store.get(this).deleteTxn(editing.id, System.currentTimeMillis());
                         Store.save(this);
                         Notifier.cancelTxn(this, editing.id);
                         finish();
@@ -399,6 +403,8 @@ public class AddActivity extends BaseActivity {
         t.amount = Math.round(v * 100) / 100.0;
         boolean refund = t.source == Txn.REFUND;
         if (t.type != Txn.SAVING && !refund) t.type = type;
+        boolean toTransfer = transferSw != null && transferSw.isChecked() && type == Txn.EXPENSE;
+        t.review = false;
         if (t.type == Txn.EXPENSE || refund) t.category = category;
         else if (t.type == Txn.INCOME) t.category = Category.INCOME;
         Goal pg = goalSel[0] > 0 && t.type == Txn.EXPENSE ? payGoals.get(goalSel[0] - 1) : null;
@@ -425,7 +431,11 @@ public class AddActivity extends BaseActivity {
             t.smsKey = smsKey;
             d.markSeen(smsKey);
         }
-        if (t.type == Txn.EXPENSE && t.source == Txn.SMS && !t.note.isEmpty()) d.learnMerchant(t.note, t.category);
+        if (toTransfer) {
+            d.markTransfer(t);
+        } else if (t.type == Txn.EXPENSE && t.source == Txn.SMS && !t.note.isEmpty()) {
+            d.learnMerchant(t.note, t.category);
+        }
         if (!isNew) BudgetWidget.updateAll(this);
         if (isNew) d.add(t);
         Store.save(this);
@@ -435,6 +445,24 @@ public class AddActivity extends BaseActivity {
                     + Money.sar(b.leftToday(d.txns, LocalDate.now())), Toast.LENGTH_LONG).show();
         }
         if (!isNew) Notifier.cancelTxn(this, t.id);
+        // دخل إضافي كبير (مكافأة، بيع…): اقتراح ادخار نصفه
+        Goal sg = d.surplusGoal();
+        if (isNew && t.type == Txn.INCOME && t.amount >= 1000 && sg != null) {
+            double half = Math.round(t.amount / 2);
+            new AlertDialog.Builder(this)
+                    .setTitle("دخل إضافي " + Money.sar(t.amount))
+                    .setMessage("أودع نصفه (" + Money.sar(half) + ") في «" + sg.name + "» قبل أن يذوب في المصاريف؟")
+                    .setPositiveButton("إيداع", (x, w) -> {
+                        d.deposit(sg, half, LocalDate.now());
+                        Store.save(this);
+                        Toast.makeText(this, "أُودع " + Money.sar(half) + " في «" + sg.name + "»", Toast.LENGTH_SHORT).show();
+                        finish();
+                    })
+                    .setNegativeButton("لا", (x, w) -> finish())
+                    .setOnCancelListener(x -> finish())
+                    .show();
+            return;
+        }
         finish();
     }
 }
