@@ -405,6 +405,7 @@ public class AddActivity extends BaseActivity {
         if (t.type != Txn.SAVING && !refund) t.type = type;
         boolean toTransfer = transferSw != null && transferSw.isChecked() && type == Txn.EXPENSE;
         t.review = false;
+        long oldCat = t.category;
         if (t.type == Txn.EXPENSE || refund) t.category = category;
         else if (t.type == Txn.INCOME) t.category = Category.INCOME;
         Goal pg = goalSel[0] > 0 && t.type == Txn.EXPENSE ? payGoals.get(goalSel[0] - 1) : null;
@@ -435,6 +436,7 @@ public class AddActivity extends BaseActivity {
             d.markTransfer(t);
         } else if (t.type == Txn.EXPENSE && t.source == Txn.SMS && !t.note.isEmpty()) {
             d.learnMerchant(t.note, t.category);
+            if (!isNew) d.fixSameMerchant(t, oldCat);
         }
         if (!isNew) BudgetWidget.updateAll(this);
         if (isNew) d.add(t);

@@ -91,14 +91,24 @@ final class Notifier {
         Notification.Builder nb = builder(c, CH_SPEND, title, text).setContentIntent(pe);
         // تصحيح الفئة بضغطة: أكثر فئتين استخداماً غير الحالية
         int req = 0;
-        for (long cat : d.topCategories(2, t.category)) {
+        List<Long> quick = d.topCategories(2, t.category);
+        boolean unknown = t.category == Category.OTHER;
+        if (unknown) {
+            // متجر لم يُعرف: أكثر فئتين للمشتريات اليومية، وزر لاختيار غيرهما
+            quick = new java.util.ArrayList<>();
+            quick.add(Category.FOOD);
+            quick.add(Category.GROCERY);
+            nb.setContentTitle("سُجّل " + Money.sar(t.amount) + " في «أخرى»: ما فئته؟");
+        }
+        for (long cat : quick) {
             Intent set = new Intent(c, ActionReceiver.class).setAction(ActionReceiver.A_SETCAT)
                     .putExtra(AddActivity.EXTRA_ID, t.id).putExtra(ActionReceiver.X_CATEGORY, cat);
             PendingIntent ps = PendingIntent.getBroadcast(c, txnId(t) * 4 + (++req), set,
                     PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             nb.addAction(new Notification.Action.Builder(null, d.category(cat).name, ps).build());
         }
-        nb.addAction(new Notification.Action.Builder(null, "حذف", pd).build());
+        nb.addAction(unknown ? new Notification.Action.Builder(null, "فئة أخرى…", pe).build()
+                : new Notification.Action.Builder(null, "حذف", pd).build());
         notify(c, txnId(t), nb.build());
     }
 

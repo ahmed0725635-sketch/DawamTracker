@@ -293,11 +293,39 @@ public final class SmsParser {
             {Category.FAMILY, "مدارس", "مدرسة", "school", "حضانة", "nursery", "toys", "ألعاب", "العاب", "toys r us"},
     };
 
+    /**
+     * كلمات عامة (مطعم، سوق، بقالة…) كما تكتبها رسائل مدى: تُفحص بعد أسماء المتاجر المعروفة،
+     * حتى لا يصبح «AMAZON MARKETPLACE» تموينات مثلاً.
+     */
+    private static final Object[][] GENERIC = {
+            {Category.FOOD,
+                    "rest", "resta", "restaur", "rstrnt", "mataam", "matam", "mat3am", "مأكولات", "food", "foods",
+                    "kitchen", "مطبخ", "grill", "مشويات", "شواية", "mandi", "مندي", "مضغوط", "حنيذ", "بخاري", "kabsa",
+                    "كبسة", "broast", "بروست", "falafel", "فلافل", "فول", "shawarm", "شاورم", "burg", "hamburg",
+                    "هامبرغ", "tazaj", "الطازج", "romansiah", "الرومانسية", "hardee", "هارديز", "domino", "papa john",
+                    "little caesar", "maestro", "pizza hut", "popeyes", "texas", "nando", "steak", "sushi", "noodle",
+                    "shake shack", "five guys", "wingstop", "applebee", "chili", "ihop", "roaster", "roastery",
+                    "محمصة", "kahwa", "kahwah", "overdose", "tea", "شاي", "juice", "عصير", "عصائر", "ice cream",
+                    "آيس كريم", "ايس كريم", "donut", "kunafa", "كنافة", "فطائر", "fatayer", "معجنات", "pastry",
+                    "sandwich", "ساندوتش", "سندوتش", "بوفية", "بوفيه", "buffet", "كافتيريا", "cafeteria", "dessert"},
+            {Category.GROCERY,
+                    "market", "markets", "mart", "marche", "baqala", "baqalat", "baqalah", "bakala", "baqqala",
+                    "بقالات", "tamween", "tamwinat", "tamweenat", "tmwinat", "aswaq", "اسواق", "أسواق", "super market",
+                    "mini market", "minimarket", "hypermarket", "sadhan", "السدحان", "al raya", "الراية", "farm",
+                    "manuel", "مانويل", "spar", "سبار", "خضار وفواكه", "فواكه", "تمور", "dates", "fruit", "fish",
+                    "سمك", "أسماك", "اسماك", "لحوم", "meat", "butcher", "مخابز", "ماركت", "مركز تموين", "grocer"},
+    };
+
     /** يقترح فئة من اسم التاجر */
     public static long guessCategory(String merchant) {
         if (merchant == null || merchant.isEmpty()) return Category.OTHER;
         String low = merchant.toLowerCase(Locale.ROOT);
-        for (Object[] row : MAP) {
+        long c = match(low, MAP);
+        return c != Category.OTHER ? c : match(low, GENERIC);
+    }
+
+    private static long match(String low, Object[][] map) {
+        for (Object[] row : map) {
             for (int i = 1; i < row.length; i++) {
                 String k = (String) row[i];
                 // الكلمات الإنجليزية القصيرة يجب أن تطابق كلمة كاملة (مثل stc وليس "stck")

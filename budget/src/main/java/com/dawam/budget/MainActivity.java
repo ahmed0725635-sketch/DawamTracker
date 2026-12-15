@@ -368,7 +368,8 @@ public class MainActivity extends BaseActivity {
             LinearLayout row = ui.listRow(c, Icons.icon(s.category.icon), Icons.color(s.category.color),
                     s.category.name, s.budget() > 0 ? "من " + Money.fmt(s.budget()) + " • باقي "
                             + Money.fmt(Math.max(0, s.budget() - s.spent)) : Ar.ops(s.count),
-                    Money.fmt(s.spent), getColor(R.color.text), null);
+                    Money.fmt(s.spent), getColor(R.color.text), v -> startActivity(new Intent(this, ReportsActivity.class)
+                            .putExtra(ReportsActivity.EXTRA_CATEGORY, s.category.id)));
             if (s.budget() > 0) {
                 int lvl = s.level(d.settings.alertPercent);
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) ui.progress(c, s.ratio(),

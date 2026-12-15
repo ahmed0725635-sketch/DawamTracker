@@ -16,6 +16,8 @@ import java.util.List;
 public class ReportsActivity extends BaseActivity {
     /** يفتح التقارير على الدورة السابقة (من إشعار ملخص نهاية الدورة) */
     static final String EXTRA_PREV = "prev";
+    /** فتح التقارير مصفّاة على فئة */
+    static final String EXTRA_CATEGORY = "category";
     private Ui ui;
     private Cycle cycle;
 
@@ -27,6 +29,9 @@ public class ReportsActivity extends BaseActivity {
         Data d = Store.get(this);
         cycle = d.cycle(LocalDate.now());
         if (getIntent().getBooleanExtra(EXTRA_PREV, false)) cycle = cycle.prev(d.settings.payday);
+        long cat = getIntent().getLongExtra(EXTRA_CATEGORY, -1);
+        List<Category> cats = d.visibleCategories();
+        for (int i = 0; i < cats.size(); i++) if (cats.get(i).id == cat) catFilter[0] = i + 1;
     }
 
     @Override

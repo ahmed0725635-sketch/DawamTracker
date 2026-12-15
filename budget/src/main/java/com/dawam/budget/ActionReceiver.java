@@ -138,10 +138,16 @@ public class ActionReceiver extends BroadcastReceiver {
                 Data d = Store.get(c);
                 Txn t = d.txn(i.getLongExtra(AddActivity.EXTRA_ID, 0));
                 if (t != null) {
+                    long before = t.category;
+                    int same = 0;
+                    for (Txn x : d.txns) {
+                        if (x != t && x.category == before && x.source == Txn.SMS && !t.note.isEmpty()
+                                && Data.merchantKey(x.note).equals(Data.merchantKey(t.note))) same++;
+                    }
                     d.recategorize(t, i.getLongExtra(X_CATEGORY, Category.OTHER));
                     Store.save(c);
-                    Toast.makeText(c, "صارت «" + d.category(t.category).name + "»، وسيتذكرها التطبيق لهذا المتجر",
-                            Toast.LENGTH_SHORT).show();
+                    Toast.makeText(c, "صارت «" + d.category(t.category).name + "»، وسيتذكرها التطبيق لهذا المتجر"
+                            + (same > 0 ? " (وصُححت مشترياته السابقة)" : ""), Toast.LENGTH_SHORT).show();
                     Notifier.cancelTxn(c, t.id);
                     Alerts.afterExpense(c, t);
                 }

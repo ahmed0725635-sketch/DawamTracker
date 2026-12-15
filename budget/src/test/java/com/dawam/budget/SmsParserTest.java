@@ -129,4 +129,19 @@ public class SmsParserTest {
         // الاسترداد والراتب لا يُقرآن كمصروف
         assertNull(SmsParser.parse("استرداد عملية شراء\nمبلغ: SAR 120\nلدى: AMAZON SA"));
     }
+
+    @Test
+    public void localRestaurantAndGroceryNames() {
+        String[][] cases = {
+                {"SHAWARMER", "2"}, {"HAMBURGINI", "2"}, {"AL TAZAJ", "2"}, {"MATAAM AL ROMANSIAH", "2"},
+                {"AL ROMANSIAH REST", "2"}, {"MANDI HOUSE", "2"}, {"BROAST HOUSE", "2"}, {"CORNER ROASTERY", "2"},
+                {"BAQALAT AL AMAL", "1"}, {"MINI MARKET", "1"}, {"SUPER MARKET AL", "1"}, {"MARKET 24", "1"},
+                {"AL SADHAN", "1"}, {"بقالة النخيل", "1"}, {"SASCO Dirab 18", "3"},
+                // اسم المتجر المعروف يسبق الكلمات العامة
+                {"AMAZON MARKETPLACE", "8"}, {"STC PAY", "4"}};
+        for (String[] c : cases) {
+            SmsParser.Result r = SmsParser.parse("شراء PoS\nبـSR 25\nلـ" + c[0] + "\nمدى *1234");
+            assertEquals(c[0], Long.parseLong(c[1]), r.category);
+        }
+    }
 }
