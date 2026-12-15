@@ -314,8 +314,31 @@ public final class Data {
 
     /** يغيّر فئة مصروف ويتذكرها لنفس المتجر */
     public void recategorize(Txn t, long category) {
+        long old = t.category;
         t.category = category(category).id;
         if (!t.note.isEmpty() && (t.source == Txn.SMS || t.source == Txn.MANUAL)) learnMerchant(t.note, t.category);
+        fixSameMerchant(t, old);
+    }
+
+    /**
+     * بعد تصحيح فئة متجر: المشتريات السابقة من نفس المتجر في الدورة الحالية التي كانت بنفس الفئة الخاطئة
+     * تُصحَّح أيضاً.
+     *
+     * @return عدد الحركات التي صُححت
+     */
+    public int fixSameMerchant(Txn t, long oldCategory) {
+        if (t.note.isEmpty() || oldCategory == t.category) return 0;
+        String mk = merchantKey(t.note);
+        if (mk.length() < 2) return 0;
+        Cycle cy = cycle(t.date());
+        int n = 0;
+        for (Txn x : txns) {
+            if (x == t || x.type != Txn.EXPENSE || x.category != oldCategory || x.source != Txn.SMS) continue;
+            if (!cy.contains(x.date()) || !merchantKey(x.note).equals(mk)) continue;
+            x.category = t.category;
+            n++;
+        }
+        return n;
     }
 
     /** أكثر الفئات استخداماً في المصاريف (للأزرار السريعة) */

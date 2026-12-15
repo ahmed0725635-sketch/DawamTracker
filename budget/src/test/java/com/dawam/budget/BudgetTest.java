@@ -893,6 +893,22 @@ public class BudgetTest {
         assertEquals(b.remaining() + b.reserved, d.expectedBalance(LocalDate.of(2026, 12, 14)), E);
     }
 
+    @Test
+    public void fixingMerchantCategoryFixesEarlierPurchases() {
+        Data d = salaryData();
+        Txn a = d.capture(sms(30, "ABU ZAID HOUSE"), "m1", at(2026, 12, 14, 13)).txn;
+        Txn b2 = d.capture(sms(42, "ABU ZAID HOUSE"), "m2", at(2026, 12, 15, 13)).txn;
+        Txn other = d.capture(sms(10, "SOMETHING ELSE"), "m3", at(2026, 12, 15, 14)).txn;
+        assertEquals(Category.OTHER, a.category);
+        d.recategorize(b2, Category.FOOD);
+        assertEquals(Category.FOOD, a.category);
+        assertEquals(Category.OTHER, other.category);
+        Budget bud = d.budget(d.cycle(LocalDate.of(2026, 12, 15)));
+        assertEquals(72, bud.categories.get(Category.FOOD).spent, E);
+        // والقادمة تُعرف تلقائياً
+        assertEquals(Category.FOOD, d.capture(sms(25, "ABU ZAID HOUSE"), "m4", at(2026, 12, 16, 13)).txn.category);
+    }
+
     private static Data roundTrip(Data d) {
         try {
             return Data.fromJson(d.toJsonString());
