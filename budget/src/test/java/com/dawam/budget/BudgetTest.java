@@ -909,6 +909,98 @@ public class BudgetTest {
         assertEquals(Category.FOOD, d.capture(sms(25, "ABU ZAID HOUSE"), "m4", at(2026, 12, 16, 13)).txn.category);
     }
 
+    /* ---------------- نقل الميزانية والترحيل، التوقع، الوسوم، القواعد، تقسيم الفاتورة ---------------- */
+
+    @Test
+    public void moveBudgetBetweenCategoriesAndRollover() {
+        Data d = salaryData();
+        d.category(Category.FOOD).budget = 600;
+        d.category(Category.OTHER).budget = 700;
+        Cycle dec = d.cycle(LocalDate.of(2026, 12, 15));
+        d.add(new Txn(700, Txn.EXPENSE, Category.FOOD, "مطاعم", at(2026, 12, 15, 13)));
+        Budget b = d.budget(dec);
+        assertEquals(2, b.categories.get(Category.FOOD).level(80));
+        double remaining = b.remaining();
+        d.moveBudget(dec, Category.OTHER, Category.FOOD, 100);
+        b = d.budget(dec);
+        assertEquals(700, b.categories.get(Category.FOOD).budget(), E);
+        assertEquals(600, b.categories.get(Category.OTHER).budget(), E);
+        assertEquals(1, b.categories.get(Category.FOOD).level(80));
+        assertEquals(remaining, b.remaining(), E);
+        // لا يؤثر على الدورة التالية
+        Cycle jan = dec.next(13);
+        assertEquals(600, d.budget(jan).categories.get(Category.FOOD).budget(), E);
+        // الترحيل: بقي من «أخرى» 600 ولم يُصرف منها شيء
+        d.category(Category.OTHER).rollover = true;
+        assertEquals(1300, d.budget(jan).categories.get(Category.OTHER).budget(), E);
+        assertEquals(0, d.budget(jan).categories.get(Category.OTHER).carried - 600, E);
+        // دورة لم يُستخدم فيها التطبيق لا تُرحَّل
+        assertEquals(0, d.budget(dec).categories.get(Category.OTHER).carried, E);
+        Data r = roundTrip(d);
+        assertEquals(1, r.moves.size());
+        assertTrue(r.category(Category.OTHER).rollover);
+        assertEquals(700, r.budget(r.cycle(LocalDate.of(2026, 12, 15))).categories.get(Category.FOOD).budget(), E);
+    }
+
+    @Test
+    public void forecastFromSpendingPace() {
+        Data d = salaryData();
+        Cycle dec = d.cycle(LocalDate.of(2026, 12, 15));
+        assertTrue(Double.isNaN(d.budget(dec).forecast(d.txns, LocalDate.of(2026, 12, 16), 1000)));
+        // 5 أيام بمعدل 200 يومياً، ومشترى كبير لمرة واحدة لا يُحسب معدلاً
+        for (int k = 13; k <= 17; k++) d.add(new Txn(200, Txn.EXPENSE, Category.FOOD, "", at(2026, 12, k, 12)));
+        d.add(new Txn(3000, Txn.EXPENSE, Category.SHOPPING, "جوال", at(2026, 12, 14, 12)));
+        Budget b = d.budget(dec);
+        int future = dec.daysLeft(LocalDate.of(2026, 12, 17)) - 1;
+        assertEquals(b.remaining() - 200.0 * future, b.forecast(d.txns, LocalDate.of(2026, 12, 17), 1000), E);
+    }
+
+    @Test
+    public void tagsAndRules() {
+        Data d = salaryData();
+        Txn a = d.add(new Txn(1000, Txn.EXPENSE, Category.SHOPPING, "ذهب", at(2026, 12, 14, 12)));
+        a.tag = "العرس";
+        Txn b2 = d.add(new Txn(300, Txn.EXPENSE, Category.FOOD, "عشاء الخطوبة", at(2026, 12, 15, 21)));
+        b2.tag = "العرس";
+        assertEquals(java.util.Arrays.asList("العرس"), d.tags());
+        assertEquals(1300, d.tagTotal("العرس"), E);
+        Txn sas = d.capture(sms(18, "SASCO Dirab 18"), "s1", at(2026, 12, 15, 9)).txn;
+        assertEquals(Category.FUEL, sas.category);
+        Data.Rule r = new Data.Rule();
+        r.match = "sasco";
+        r.category = Category.CAR;
+        r.rename = "ساسكو";
+        d.rules.add(r);
+        assertEquals(1, d.applyRule(r, d.cycle(LocalDate.of(2026, 12, 15))));
+        assertEquals("ساسكو", sas.note);
+        assertEquals(Category.CAR, sas.category);
+        Txn next = d.capture(sms(50, "SASCO Station 4"), "s2", at(2026, 12, 16, 9)).txn;
+        assertEquals("ساسكو", next.note);
+        assertEquals(Category.CAR, next.category);
+        Data rt = roundTrip(d);
+        assertEquals("sasco", rt.rules.get(0).match);
+        assertEquals("العرس", rt.txn(a.id).tag);
+    }
+
+    @Test
+    public void splitBillWithFriends() {
+        Data d = salaryData();
+        Txn t = d.capture(sms(210, "AL ROMANSIAH REST"), "g1", at(2026, 12, 15, 13)).txn;
+        java.util.List<Debt> made = d.splitWithFriends(t, 70, java.util.Arrays.asList("خالد", " فهد "));
+        assertEquals(2, made.size());
+        assertEquals(70, t.amount, E);
+        assertEquals(70, made.get(0).amount, E);
+        assertEquals("فهد", made.get(1).person);
+        assertEquals(140, d.debtsTotal(Debt.OWED_TO_ME), E);
+        Budget b = d.budget(d.cycle(LocalDate.of(2026, 12, 15)));
+        assertEquals(210, b.spent, E); // خرج من الحساب 210
+        assertEquals(70, b.categories.get(Category.FOOD).spent, E); // نصيبي فقط في المطاعم
+        // خالد سدّد
+        d.payDebt(made.get(0), 70, LocalDate.of(2026, 12, 16), true);
+        assertEquals(70, d.budget(d.cycle(LocalDate.of(2026, 12, 16))).extraIncome, E);
+        assertTrue(d.splitWithFriends(t, 70, java.util.Collections.emptyList()).isEmpty()); // لا باقي
+    }
+
     private static Data roundTrip(Data d) {
         try {
             return Data.fromJson(d.toJsonString());

@@ -26,6 +26,8 @@ public final class Category {
     public int color;
     public double budget;
     public boolean hidden;
+    /** يُرحَّل ما بقي من ميزانية الفئة في الدورة السابقة إلى هذه */
+    public boolean rollover;
 
     public Category(long id, String name, String icon, int color, double budget) {
         this.id = id;
@@ -60,13 +62,14 @@ public final class Category {
 
     public JSONObject toJson() throws JSONException {
         return new JSONObject().put("id", id).put("name", name).put("icon", icon)
-                .put("color", color).put("budget", budget).put("hidden", hidden);
+                .put("color", color).put("budget", budget).put("hidden", hidden).put("rollover", rollover);
     }
 
     public static Category fromJson(JSONObject o) {
         Category c = new Category(o.optLong("id"), o.optString("name", "فئة"), o.optString("icon", "dots"),
                 o.optInt("color", 0), o.optDouble("budget", 0));
         c.hidden = o.optBoolean("hidden", false);
+        c.rollover = o.optBoolean("rollover", false);
         return c;
     }
 }

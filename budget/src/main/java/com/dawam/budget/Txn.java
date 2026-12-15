@@ -38,6 +38,8 @@ public final class Txn {
     public String item = "";
     /** من رسالة بنك تحتاج تأكيداً: ما هذه العملية؟ (تُحسب مصروفاً حتى تُصنَّف) */
     public boolean review;
+    /** وسم أو مناسبة (مثل العرس، رمضان، سفر) يجمع مصاريف من فئات مختلفة */
+    public String tag = "";
 
     public Txn() {
     }
@@ -73,7 +75,7 @@ public final class Txn {
     public JSONObject toJson() throws JSONException {
         return new JSONObject().put("id", id).put("amount", amount).put("type", type)
                 .put("category", category).put("note", note).put("time", time)
-                .put("source", source).put("ref", ref).put("smsKey", smsKey).put("cash", cash).put("goal", goal).put("item", item).put("review", review);
+                .put("source", source).put("ref", ref).put("smsKey", smsKey).put("cash", cash).put("goal", goal).put("item", item).put("review", review).put("tag", tag);
     }
 
     public static Txn fromJson(JSONObject o) {
@@ -87,6 +89,7 @@ public final class Txn {
         t.goal = o.optLong("goal", 0);
         t.item = o.optString("item", "");
         t.review = o.optBoolean("review", false);
+        t.tag = o.optString("tag", "");
         return t;
     }
 }

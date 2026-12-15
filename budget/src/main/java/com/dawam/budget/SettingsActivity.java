@@ -119,6 +119,18 @@ public class SettingsActivity extends BaseActivity {
                     c.budget > 0 ? Money.fmt(c.budget) : "—", getColor(R.color.text), v -> editCategory(c));
         }
 
+        // قواعد التصنيف
+        LinearLayout rl = ui.section(col, "قواعد التصنيف", R.drawable.ic_tune, R.color.t_purple, "+ قاعدة",
+                v -> Plans.rule(this, null, "", Category.FOOD, this::refresh));
+        rl.setTag("rules");
+        ui.hint(rl, "مثلاً: أي متجر فيه KAFE ← «مطاعم وقهوة»، و«SASCO Dirab 18» يظهر باسم «ساسكو». "
+                + "تسبق القواعد التصنيف التلقائي.");
+        for (Data.Rule r : d.rules) {
+            ui.listRow(rl, Icons.icon(d.category(r.category).icon), Icons.color(d.category(r.category).color),
+                    "«" + r.match + "» ← " + d.category(r.category).name,
+                    r.rename.isEmpty() ? null : "يظهر باسم: " + r.rename, null, 0, v -> Plans.rule(this, r, "", 0, this::refresh));
+        }
+
         // رسائل البنك
         LinearLayout sm = ui.section(col, "رسائل البنك", R.drawable.ic_sms, R.color.t_blue);
         sm.setTag("sms");
@@ -373,6 +385,8 @@ public class SettingsActivity extends BaseActivity {
         int[] color = {Math.floorMod(c.color, Category.COLORS)};
         f.ui.choiceRow(f.body, "اللون", colorLabels, color, null);
         Switch hidden = f.ui.toggle(f.body, "إخفاء من شاشة الإضافة", c.hidden);
+        Switch roll = f.ui.toggle(f.body, "رحّل ما يبقى من ميزانيتها للشهر التالي", c.rollover);
+        f.ui.hint(f.body, "مثلاً: بقي 100 من ميزانية المطاعم، فتصبح ميزانيتها الشهر القادم 100 زيادة.");
         f.show("حفظ", () -> {
             String n = name.getText().toString().trim();
             if (n.isEmpty()) {
@@ -384,6 +398,7 @@ public class SettingsActivity extends BaseActivity {
             c.icon = Category.ICONS[icon[0]];
             c.color = color[0];
             c.hidden = hidden.isChecked() && c.id != Category.OTHER;
+            c.rollover = roll.isChecked();
             if (existing == null) {
                 c.id = d.nextId();
                 d.categories.add(c);
