@@ -35,6 +35,55 @@ public final class Data {
     public final Map<YearMonth, Double> salaryPaid = new HashMap<>();
     /** مصاريف مفضلة تُسجَّل بضغطة */
     public final List<Favorite> favorites = new ArrayList<>();
+    /** نقل مبالغ بين ميزانيات الفئات في دورة معيّنة */
+    public final List<Move> moves = new ArrayList<>();
+    /** قواعد التصنيف وتسمية المتاجر */
+    public final List<Rule> rules = new ArrayList<>();
+
+    /** نقل مبلغ من ميزانية فئة إلى أخرى في دورة */
+    public static final class Move {
+        public YearMonth month;
+        public long from, to;
+        public double amount;
+
+        JSONObject toJson() throws JSONException {
+            return new JSONObject().put("month", month.toString()).put("from", from).put("to", to).put("amount", amount);
+        }
+
+        static Move fromJson(JSONObject o) {
+            Move m = new Move();
+            m.month = Commitment.month(o.optString("month", ""));
+            m.from = o.optLong("from");
+            m.to = o.optLong("to");
+            m.amount = o.optDouble("amount", 0);
+            return m;
+        }
+    }
+
+    /** قاعدة: إذا احتوى اسم المتجر على نص، تصبح فئته كذا (واسمه كذا إن حُدد) */
+    public static final class Rule {
+        public String match = "";
+        public long category = Category.OTHER;
+        public String rename = "";
+
+        public boolean matches(String merchant) {
+            if (merchant == null || match.trim().isEmpty()) return false;
+            return Money.westernDigits(merchant).toLowerCase(java.util.Locale.ROOT)
+                    .contains(Money.westernDigits(match.trim()).toLowerCase(java.util.Locale.ROOT));
+        }
+
+        JSONObject toJson() throws JSONException {
+            return new JSONObject().put("match", match).put("category", category).put("rename", rename);
+        }
+
+        static Rule fromJson(JSONObject o) {
+            Rule r = new Rule();
+            r.match = o.optString("match", "");
+            r.category = o.optLong("category", Category.OTHER);
+            r.rename = o.optString("rename", "");
+            return r;
+        }
+    }
     private long lastId;
 
     {
@@ -101,7 +150,135 @@ public final class Data {
                 overtimeOf(settings.overtimeWorkMonth(c.month)));
         Double paid = salaryPaid.get(c.month);
         if (paid != null && paid > 0) b.salary = paid;
+        applyMoves(b);
+        // ترحيل ما بقي من ميزانيات الدورة السابقة (إن كان التطبيق مستخدماً فيها)
+        boolean any = false;
+        for (Category cat : categories) any |= cat.rollover && cat.budget > 0;
+        if (any) {
+            Cycle prev = c.prev(settings.payday);
+            boolean used = false;
+            for (Txn t : txns) if (t.type == Txn.EXPENSE && prev.contains(t.date())) {
+                used = true;
+                break;
+            }
+            if (used) {
+                Budget pb = Budget.compute(settings, prev, txns, commitments, visibleCategories(), 0);
+                applyMoves(pb);
+                for (Budget.CatState s : b.categories.values()) {
+                    if (!s.category.rollover || s.category.budget <= 0) continue;
+                    Budget.CatState ps = pb.categories.get(s.category.id);
+                    if (ps != null) s.carried = Math.max(0, ps.budget() - ps.spent);
+                }
+            }
+        }
         return b;
+    }
+
+    private void applyMoves(Budget b) {
+        for (Move m : moves) {
+            if (!b.cycle.month.equals(m.month)) continue;
+            Budget.CatState f = b.categories.get(m.from), t = b.categories.get(m.to);
+            if (f != null) f.moved -= m.amount;
+            if (t != null) t.moved += m.amount;
+        }
+    }
+
+    /** ينقل مبلغاً من ميزانية فئة إلى أخرى في الدورة (مثلاً لتغطية تجاوز المطاعم من «أخرى») */
+    public void moveBudget(Cycle c, long from, long to, double amount) {
+        if (from == to || amount <= 0) return;
+        Move m = new Move();
+        m.month = c.month;
+        m.from = from;
+        m.to = to;
+        m.amount = Math.round(amount * 100) / 100.0;
+        moves.add(m);
+        while (moves.size() > 300) moves.remove(0);
+    }
+
+    /** الوسوم المستخدمة (الأحدث أولاً) */
+    public List<String> tags() {
+        List<String> l = new ArrayList<>();
+        for (int i = txns.size() - 1; i >= 0; i--) {
+            String g = txns.get(i).tag;
+            if (!g.isEmpty() && !l.contains(g)) l.add(g);
+        }
+        return l;
+    }
+
+    /** مجموع مصاريف وسم (في كل الدورات) */
+    public double tagTotal(String tag) {
+        double s = 0;
+        for (Txn t : txns) {
+            if (!tag.equals(t.tag)) continue;
+            if (t.type == Txn.EXPENSE) s += t.amount;
+            else if (t.type == Txn.INCOME && t.source == Txn.REFUND) s -= t.amount;
+        }
+        return s;
+    }
+
+    /** أول قاعدة تنطبق على اسم المتجر، أو null */
+    public Rule ruleFor(String merchant) {
+        for (Rule r : rules) if (r.matches(merchant)) return r;
+        return null;
+    }
+
+    /**
+     * يطبّق القاعدة على مشتريات الدورة الحالية التي تنطبق عليها.
+     *
+     * @return عدد الحركات التي تغيّرت
+     */
+    public int applyRule(Rule r, Cycle c) {
+        int n = 0;
+        for (Txn t : txns) {
+            if (t.type != Txn.EXPENSE || !c.contains(t.date())) continue;
+            if (t.source != Txn.SMS && t.source != Txn.MANUAL) continue;
+            if (!r.matches(t.note)) continue;
+            t.category = category(r.category).id;
+            if (!r.rename.trim().isEmpty()) t.note = r.rename.trim();
+            n++;
+        }
+        return n;
+    }
+
+    /**
+     * فاتورة دفعتها عن مجموعة: يبقى نصيبك مصروفاً، ونصيب كل شخص سلفة لك عنده.
+     *
+     * @param myShare نصيبك
+     * @param names   أسماء الآخرين (إن كانت فارغة تُسجَّل سلفة واحدة باسم «الأصدقاء»)
+     * @return السلف المسجلة
+     */
+    public List<Debt> splitWithFriends(Txn t, double myShare, List<String> names) {
+        List<Debt> out = new ArrayList<>();
+        double others = Math.round((t.amount - myShare) * 100) / 100.0;
+        if (myShare < 0 || others <= 0) return out;
+        List<String> ns = new ArrayList<>();
+        for (String n : names) if (n != null && !n.trim().isEmpty()) ns.add(n.trim());
+        if (ns.isEmpty()) ns.add("الأصدقاء");
+        double each = Math.round(others / ns.size() * 100) / 100.0;
+        payItem(t, -t.amount);
+        t.amount = Math.round(myShare * 100) / 100.0;
+        payItem(t, t.amount);
+        double left = others;
+        for (int i = 0; i < ns.size(); i++) {
+            double a = i == ns.size() - 1 ? Math.round(left * 100) / 100.0 : each;
+            left -= a;
+            Debt db = new Debt();
+            db.id = nextId();
+            db.direction = Debt.OWED_TO_ME;
+            db.person = ns.get(i);
+            db.amount = a;
+            db.note = "نصيبه من: " + (t.note.isEmpty() ? category(t.category).name : t.note);
+            debts.add(db);
+            Txn lend = new Txn(a, Txn.EXPENSE, Category.DEBTS, "نصيب " + db.person + " من " + (t.note.isEmpty()
+                    ? category(t.category).name : t.note), t.time);
+            lend.source = Txn.DEBT;
+            lend.ref = db.id;
+            lend.cash = t.cash;
+            lend.tag = t.tag;
+            add(lend);
+            out.add(db);
+        }
+        return out;
     }
 
     public List<Txn> txnsIn(Cycle c) {
@@ -791,6 +968,11 @@ public final class Data {
         Long learned = r.merchant.isEmpty() ? null : merchantCats.get(merchantKey(r.merchant));
         long cat = learned != null && category(learned).id == learned ? learned : r.category;
         String note = r.merchant.isEmpty() ? r.kind : r.merchant;
+        Rule rule = r.merchant.isEmpty() ? null : ruleFor(r.merchant);
+        if (rule != null) {
+            cat = category(rule.category).id;
+            if (!rule.rename.trim().isEmpty()) note = rule.rename.trim();
+        }
         if (!r.fx.isEmpty()) note += " (" + r.fx + ")";
         Txn t = new Txn(r.amount, Txn.EXPENSE, cat, note, time);
         t.source = Txn.SMS;
@@ -1114,6 +1296,12 @@ public final class Data {
         a = new JSONArray();
         for (Favorite f : favorites) a.put(f.toJson());
         o.put("favorites", a);
+        a = new JSONArray();
+        for (Move m : moves) if (m.month != null) a.put(m.toJson());
+        o.put("moves", a);
+        a = new JSONArray();
+        for (Rule r : rules) a.put(r.toJson());
+        o.put("rules", a);
         return o;
     }
 
@@ -1181,6 +1369,13 @@ public final class Data {
         }
         a = o.optJSONArray("favorites");
         if (a != null) for (int i = 0; i < a.length(); i++) d.favorites.add(Favorite.fromJson(a.getJSONObject(i)));
+        a = o.optJSONArray("moves");
+        if (a != null) for (int i = 0; i < a.length(); i++) {
+            Move m = Move.fromJson(a.getJSONObject(i));
+            if (m.month != null && m.amount > 0) d.moves.add(m);
+        }
+        a = o.optJSONArray("rules");
+        if (a != null) for (int i = 0; i < a.length(); i++) d.rules.add(Rule.fromJson(a.getJSONObject(i)));
         // فئة «سحب نقدي» أُضيفت لاحقاً
         boolean hasCash = false;
         for (Category c : d.categories) hasCash |= c.id == Category.CASH;

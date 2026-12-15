@@ -36,7 +36,7 @@ public class AddActivity extends BaseActivity {
     private int type = Txn.EXPENSE;
     private long category = Category.FOOD;
     private final LocalDate[] date = {LocalDate.now()};
-    private EditText amount, note;
+    private EditText amount, note, tagField;
     private LinearLayout catBox;
     private final List<View> catTiles = new ArrayList<>();
     private RadioGroup seg;
@@ -187,6 +187,20 @@ public class AddActivity extends BaseActivity {
         LinearLayout more = ui.card(col);
         ui.title(more, "التفاصيل");
         note = ui.field(more, editing != null ? editing.note : "", "الوصف (اختياري): مثلاً مطعم، هدية…");
+        tagField = ui.field(more, editing != null ? editing.tag : "", "وسم أو مناسبة (اختياري): العرس، رمضان، سفر…");
+        java.util.List<String> recentTags = d.tags();
+        if (!recentTags.isEmpty()) {
+            LinearLayout tr = ui.row(more);
+            for (int i = 0; i < Math.min(3, recentTags.size()); i++) {
+                String g = recentTags.get(i);
+                android.widget.Button chip = ui.newButton("#" + g, R.style.SecondaryButton);
+                chip.setTextSize(13);
+                chip.setOnClickListener(v -> tagField.setText(g));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+                lp.setMarginEnd(ui.dp(6));
+                tr.addView(chip, lp);
+            }
+        }
         ui.dateRow(more, "التاريخ", date, null);
         double cash = d.cashBalance();
         boolean wasCash = editing != null && editing.cash;
@@ -220,6 +234,13 @@ public class AddActivity extends BaseActivity {
         }
         if (editing != null && editing.type == Txn.EXPENSE && editing.source != Txn.COMMITMENT) {
             ui.secondary(more, "تقسيم على فئة أخرى", v -> split(d));
+            if (editing.source != Txn.DEBT && editing.goal == 0) {
+                ui.secondary(more, "دفعتها عن آخرين: تقسيم الفاتورة معهم",
+                        v -> Plans.splitWithFriends(this, editing, this::finish));
+            }
+        }
+        if (editing != null && editing.type == Txn.EXPENSE && editing.source == Txn.SMS && !editing.note.isEmpty()) {
+            ui.secondary(more, "قاعدة لهذا المتجر", v -> Plans.rule(this, null, editing.note, editing.category, this::finish));
         }
 
         ui.primary(col, "حفظ", v -> save());
@@ -412,6 +433,7 @@ public class AddActivity extends BaseActivity {
         t.goal = pg == null ? 0 : pg.id;
         t.item = pg != null && itemSel[0] > 0 && itemSel[0] <= pg.items.size() ? pg.items.get(itemSel[0] - 1).name : "";
         t.note = note.getText().toString().trim();
+        t.tag = tagField.getText().toString().trim().replaceFirst("^#+", "").trim();
         if (isNew || !t.date().equals(date[0])) {
             LocalDateTime when = date[0].equals(LocalDate.now()) ? LocalDateTime.now()
                     : date[0].atTime(isNew ? java.time.LocalTime.NOON : t.dateTime().toLocalTime());

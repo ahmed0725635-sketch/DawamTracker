@@ -21,25 +21,32 @@ public final class Budget {
         public final Category category;
         public double spent;
         public int count;
+        /** ما نُقل إلى الفئة من فئات أخرى هذه الدورة (سالب إن نُقل منها) */
+        public double moved;
+        /** المرحَّل من الدورة السابقة */
+        public double carried;
 
         CatState(Category c) {
             category = c;
         }
 
+        /** الميزانية الأساسية والمنقول إليها والمرحَّل */
         public double budget() {
-            return category.budget;
+            return Math.max(0, category.budget + moved + carried);
         }
 
         /** نسبة الصرف من الميزانية (0 إذا لا ميزانية) */
         public double ratio() {
-            return category.budget > 0 ? spent / category.budget : 0;
+            double b = budget();
+            return b > 0 ? spent / b : 0;
         }
 
         /** 0 طبيعي، 1 اقترب (تجاوز نسبة التنبيه)، 2 تجاوز الميزانية */
         public int level(int alertPercent) {
-            if (category.budget <= 0) return 0;
-            if (spent > category.budget + 0.005) return 2;
-            if (spent >= category.budget * alertPercent / 100.0) return 1;
+            double b = budget();
+            if (b <= 0) return 0;
+            if (spent > b + 0.005) return 2;
+            if (spent >= b * alertPercent / 100.0) return 1;
             return 0;
         }
     }
@@ -101,6 +108,28 @@ public final class Budget {
         if (today.isAfter(cycle.end)) return 0;
         double spentToday = spentOn(txns, today) - refundedOn(txns, today);
         return Math.max(0, remaining() + spentToday) / cycle.daysLeft(today);
+    }
+
+    /**
+     * توقّع ما يبقى في نهاية الدورة إذا استمر الصرف اليومي (غير الالتزامات والديون) بنفس المعدل.
+     * المشتريات الكبيرة لمرة واحدة (من oneOff فأكثر) محسوبة في المتبقي، لكنها لا تُعتبر معدلاً يومياً.
+     *
+     * @return المتوقع (سالب = عجز)، أو NaN إن كان الوقت مبكراً للتوقع
+     */
+    public double forecast(Collection<Txn> txns, LocalDate today, double oneOff) {
+        if (!cycle.contains(today)) return Double.NaN;
+        int elapsed = (int) java.time.temporal.ChronoUnit.DAYS.between(cycle.start, today) + 1;
+        if (elapsed < 5) return Double.NaN;
+        double day = 0;
+        for (Txn t : txns) {
+            if (!cycle.contains(t.date()) || t.date().isAfter(today)) continue;
+            if (t.type == Txn.INCOME && t.source == Txn.REFUND) day -= t.amount;
+            if (!counts(t) || t.source == Txn.DEBT || t.review || (oneOff > 0 && t.amount >= oneOff)) continue;
+            day += t.amount;
+        }
+        double pace = Math.max(0, day) / elapsed;
+        int future = cycle.daysLeft(today) - 1;
+        return remaining() - pace * future;
     }
 
     /** مسموح الغد إذا بقي المتبقي كما هو (أو -1 إن كان الغد يوم الراتب) */

@@ -100,8 +100,24 @@ public class ReportsActivity extends BaseActivity {
         ui.tool(er, R.drawable.ic_doc, R.color.t_red, "PDF لهذه الدورة",
                 v -> Files.share(this, CyclePdf.write(this, cycle), "application/pdf", "ميزانيتي — " + cycle.label()));
 
+        List<String> tags = d.tags();
+        if (!tags.isEmpty()) {
+            LinearLayout tg = ui.section(col, "الوسوم والمناسبات", R.drawable.ic_list, R.color.t_teal);
+            ui.hint(tg, "مجموع كل وسم في كل الدورات. اضغط لعرض مصاريفه.");
+            for (int i = 0; i < Math.min(8, tags.size()); i++) {
+                String g = tags.get(i);
+                ui.listRow(tg, R.drawable.ic_list, R.color.t_teal, "#" + g, null, Money.fmt(d.tagTotal(g)),
+                        getColor(R.color.text), v -> {
+                            query = "#" + g;
+                            allCycles = true;
+                            catFilter[0] = 0;
+                            render();
+                        });
+            }
+        }
+
         LinearLayout list = ui.section(col, "الحركات", R.drawable.ic_list, R.color.t_slate);
-        android.widget.EditText q = ui.field(list, query, "بحث: متجر، وصف، أو مبلغ");
+        android.widget.EditText q = ui.field(list, query, "بحث: متجر، وصف، مبلغ، أو #وسم");
         List<Category> cats = d.visibleCategories();
         String[] names = new String[cats.size() + 1];
         names[0] = "كل الفئات";
@@ -148,7 +164,7 @@ public class ReportsActivity extends BaseActivity {
         for (Txn t : src) {
             if (cat >= 0 && (t.category != cat || t.type == Txn.SAVING)) continue;
             if (!q.isEmpty()) {
-                String hay = (t.note + " " + d.category(t.category).name).toLowerCase(java.util.Locale.ROOT);
+                String hay = (t.note + " " + d.category(t.category).name + " #" + t.tag).toLowerCase(java.util.Locale.ROOT);
                 boolean amountHit = qAmount > 0 && Math.abs(t.amount - qAmount) < 0.5;
                 if (!hay.contains(q) && !amountHit) continue;
             }

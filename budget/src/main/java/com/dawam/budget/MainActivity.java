@@ -284,6 +284,12 @@ public class MainActivity extends BaseActivity {
         sub.setText("من دخل " + Money.sar(b.income()) + "\n"
                 + (left == 1 ? "الراتب غداً" : "باقي " + Ar.days(left) + " على الراتب") + " ("
                 + Ar.shortDate(b.cycle.nextPayday()) + ")");
+        Data dd = Store.get(this);
+        double fc = b.forecast(dd.txns, today, dd.settings.reviewAbove > 0 ? dd.settings.reviewAbove : 1000);
+        if (!Double.isNaN(fc) && left > 1) {
+            sub.append("\n" + (fc >= 0 ? "بهذا المعدل تنهي الدورة بفائض " + Money.sar(Math.round(fc))
+                    : "بهذا المعدل تنهي الدورة بعجز " + Money.sar(Math.round(-fc))));
+        }
         sub.setLineSpacing(ui.dp(2), 1f);
         LinearLayout.LayoutParams slp = Ui.wide();
         slp.topMargin = ui.dp(8);
@@ -368,8 +374,13 @@ public class MainActivity extends BaseActivity {
             LinearLayout row = ui.listRow(c, Icons.icon(s.category.icon), Icons.color(s.category.color),
                     s.category.name, s.budget() > 0 ? "من " + Money.fmt(s.budget()) + " • باقي "
                             + Money.fmt(Math.max(0, s.budget() - s.spent)) : Ar.ops(s.count),
-                    Money.fmt(s.spent), getColor(R.color.text), v -> startActivity(new Intent(this, ReportsActivity.class)
-                            .putExtra(ReportsActivity.EXTRA_CATEGORY, s.category.id)));
+                    Money.fmt(s.spent), getColor(R.color.text), v -> Plans.categoryMenu(this, s, this::render));
+            if (Math.abs(s.moved) >= 0.5 || s.carried >= 0.5) {
+                TextView extra = ui.hint(c, (s.carried >= 0.5 ? "مرحَّل من الشهر السابق " + Money.fmt(s.carried) : "")
+                        + (s.carried >= 0.5 && Math.abs(s.moved) >= 0.5 ? " • " : "")
+                        + (Math.abs(s.moved) >= 0.5 ? (s.moved > 0 ? "منقول إليها " : "منقول منها ") + Money.fmt(Math.abs(s.moved)) : ""));
+                extra.setPadding(ui.dp(52), 0, 0, 0);
+            }
             if (s.budget() > 0) {
                 int lvl = s.level(d.settings.alertPercent);
                 LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) ui.progress(c, s.ratio(),
@@ -428,6 +439,7 @@ public class MainActivity extends BaseActivity {
         else if (t.source == Txn.COMMITMENT) sub += " • التزام";
         else if (t.source == Txn.ADJUST) sub += " • تسوية";
         if (t.cash) sub += " • نقداً";
+        if (!t.tag.isEmpty()) sub += " • #" + t.tag;
         if (t.goal != 0) {
             Goal g = null;
             for (Goal x : d.goals) if (x.id == t.goal) g = x;
