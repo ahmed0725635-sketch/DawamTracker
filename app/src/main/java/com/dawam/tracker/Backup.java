@@ -100,6 +100,7 @@ public final class Backup {
         o.put("salaryDivisorDays", c.salaryDivisorDays);
         o.put("otRate", c.otRate);
         o.put("holidayRate", c.holidayRate);
+        o.put("wholeHours", c.wholeHours);
         o.put("employeeName", c.employeeName);
         return o;
     }
@@ -130,6 +131,7 @@ public final class Backup {
         c.salaryDivisorDays = o.optInt("salaryDivisorDays", d.salaryDivisorDays);
         c.otRate = o.optDouble("otRate", d.otRate);
         c.holidayRate = o.optDouble("holidayRate", d.holidayRate);
+        c.wholeHours = o.optBoolean("wholeHours", d.wholeHours);
         c.employeeName = o.optString("employeeName", d.employeeName);
         return c;
     }

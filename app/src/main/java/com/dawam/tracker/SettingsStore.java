@@ -36,6 +36,7 @@ public final class SettingsStore {
         cfg.salaryDivisorDays = p.getInt("salaryDivisorDays", d.salaryDivisorDays);
         cfg.otRate = getDouble(p, "otRate", d.otRate);
         cfg.holidayRate = getDouble(p, "holidayRate", d.holidayRate);
+        cfg.wholeHours = p.getBoolean("wholeHours", d.wholeHours);
         cfg.employeeName = p.getString("employeeName", d.employeeName);
         return cfg;
     }
@@ -62,6 +63,7 @@ public final class SettingsStore {
                 .putInt("salaryDivisorDays", cfg.salaryDivisorDays)
                 .putLong("otRate", Double.doubleToRawLongBits(cfg.otRate))
                 .putLong("holidayRate", Double.doubleToRawLongBits(cfg.holidayRate))
+                .putBoolean("wholeHours", cfg.wholeHours)
                 .putString("employeeName", cfg.employeeName)
                 .apply();
         SharedPreferences.Editor e = c.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit();

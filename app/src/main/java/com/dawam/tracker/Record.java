@@ -44,7 +44,8 @@ public final class Record {
     public int overtime(Config c) {
         int w = worked(c);
         if (w < 0) return 0;
-        return Math.max(0, w - c.requiredMinutes(date));
+        int ot = Math.max(0, w - c.requiredMinutes(date));
+        return c.wholeHours ? ot / 60 * 60 : ot;
     }
 
     /** النقص عن ساعات الدوام الرسمية */

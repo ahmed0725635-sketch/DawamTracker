@@ -42,7 +42,7 @@ public class SettingsActivity extends Activity {
     private final int[] times = new int[TIME_LABELS.length];
     private final CheckBox[] dayBoxes = new CheckBox[WEEK.length];
 
-    private Switch sAuto, sLate;
+    private Switch sAuto, sLate, sWholeHours;
     private RadioGroup sDetect;
     private EditText sSsid, sRadius, sHours, sBreak, sGrace, sName, sSalary, sOtRate, sHolidayRate;
     private RadioGroup sPayDays;
@@ -135,6 +135,8 @@ public class SettingsActivity extends Activity {
         ui.label(c4, "معامل الأوفر تايم في أيام العطلة");
         sHolidayRate = ui.number(c4, plain(cfg.holidayRate), true);
         sOtRate.addTextChangedListener(watcher);
+        sWholeHours = ui.toggle(c4, "احسب الأوفر تايم بالساعات الكاملة فقط", cfg.wholeHours);
+        ui.body(c4, "كسور الساعة في كل يوم لا تُحسب: 2:05 و2:50 تُحسبان ساعتين، و0:45 لا تُحسب.");
         updatePayHint();
 
         // النسخ الاحتياطي
@@ -304,6 +306,7 @@ public class SettingsActivity extends Activity {
         cfg.salaryDivisorDays = divisor;
         cfg.otRate = otRate;
         cfg.holidayRate = holidayRate;
+        cfg.wholeHours = sWholeHours.isChecked();
         SettingsStore.save(this, cfg);
 
         Alarms.scheduleAll(this);
