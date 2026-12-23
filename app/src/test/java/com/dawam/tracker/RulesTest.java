@@ -44,6 +44,7 @@ public class RulesTest {
     @Test
     public void overtimeIsStayMinusOfficialHours() {
         Config c = new Config();
+        c.wholeHours = false;
         Record r = rec(SUNDAY, t(7, 0), t(17, 30));
         assertEquals(t(10, 30), r.stay());
         assertEquals(t(1, 30), r.overtime(c));
@@ -52,6 +53,29 @@ public class RulesTest {
         Record shortDay = rec(SUNDAY, t(7, 0), t(15, 0));
         assertEquals(0, shortDay.overtime(c));
         assertEquals(t(1, 0), shortDay.shortage(c));
+    }
+
+    @Test
+    public void overtimeCountsWholeHoursByDefault() {
+        Config c = new Config();
+        assertTrue(c.wholeHours);
+        assertEquals(t(2, 0), rec(SUNDAY, t(7, 0), t(18, 5)).overtime(c));   // 2:05 → 2
+        assertEquals(t(2, 0), rec(SUNDAY, t(7, 0), t(18, 8)).overtime(c));   // 2:08 → 2
+        assertEquals(t(2, 0), rec(SUNDAY, t(7, 0), t(18, 59)).overtime(c));  // 2:59 → 2
+        assertEquals(0, rec(SUNDAY, t(7, 0), t(16, 45)).overtime(c));        // 0:45 → 0
+        assertEquals(t(3, 0), rec(FRIDAY, t(8, 0), t(11, 30)).overtime(c));  // عطلة 3:30 → 3
+        // النقص لا يتأثر
+        assertEquals(t(0, 15), rec(SUNDAY, t(7, 0), t(15, 45)).shortage(c));
+
+        c.salaryDivisorDays = 30;
+        c.salary = 5400;  // 20 للساعة
+        ReportBuilder.Summary s = ReportBuilder.summarize(Arrays.asList(
+                rec(SUNDAY, t(7, 0), t(18, 5)), rec(SUNDAY.plusDays(1), t(7, 0), t(17, 50))), c);
+        assertEquals(t(3, 0), s.overtime);                    // 2 + 1 (وليس 2:05 + 1:50)
+        assertEquals(3 * 20 * 1.5, s.overtimePay, 0.0001);
+
+        c.wholeHours = false;
+        assertEquals(t(2, 5), rec(SUNDAY, t(7, 0), t(18, 5)).overtime(c));
     }
 
     @Test
@@ -188,6 +212,7 @@ public class RulesTest {
     @Test
     public void overtimePay() {
         Config c = new Config();
+        c.wholeHours = false;
         assertEquals(0, c.hourlyRate(), 0.0001);
         c.salaryDivisorDays = 30;  // طريقة الأيام الثابتة
         c.salary = 5400;           // 5400 / 30 / 9 = 20 للساعة
@@ -325,6 +350,7 @@ public class RulesTest {
         Record r = rec(SUNDAY, t(7, 0), t(16, 30));
         r.inSrc = Record.AUTO;
         r.note = "ملاحظة";
+        c.wholeHours = false;
         String json = Backup.toJson(c, Arrays.asList(r, rec(FRIDAY, t(9, 0), Calc.NONE)));
 
         Backup.Data d = Backup.fromJson(json);
@@ -333,6 +359,7 @@ public class RulesTest {
         assertEquals(Config.DETECT_EITHER, d.config.detectMode);
         assertEquals(24.7136, d.config.workLat, 1e-9);
         assertFalse(d.config.lateCheckIn);
+        assertFalse(d.config.wholeHours);
         assertEquals(2, d.records.size());
         assertEquals(SUNDAY, d.records.get(0).date);
         assertEquals(t(16, 30), d.records.get(0).out);

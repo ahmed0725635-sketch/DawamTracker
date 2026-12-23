@@ -51,6 +51,8 @@ public final class Config {
     /** معامل الأوفر تايم في أيام الدوام وفي أيام العطلة */
     public double otRate = 1.5;
     public double holidayRate = 1.5;
+    /** الأوفر تايم بالساعات الكاملة فقط: كسور الساعة في كل يوم لا تُحسب (2:05 و2:50 = ساعتان) */
+    public boolean wholeHours = true;
     public String employeeName = "";
 
     public boolean usesWifi() {
